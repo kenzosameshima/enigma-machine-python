@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable
+from dataclasses import replace
+from functools import partial
 
 from .alphabet import DEFAULT_ROTORS, MOVING_ROTORS, ascii_upper, is_base_letter
 from .config import EnigmaConfig
@@ -105,194 +106,115 @@ def process_config(config: EnigmaConfig, text: str) -> tuple[str, str]:
     return machine.window(), machine.process_text(text)
 
 
-class CliCommand(ABC):
-    """Command pattern base class for CLI actions."""
-
-    @abstractmethod
-    def execute(self) -> str:
-        """Collect input, run a machine, and return display text."""
-
-    def _build_config(  # noqa: PLR0913 -- one named setting per Enigma config field
-        self,
-        *,
-        key: str,
-        mode: MachineModeName,
-        rotor_order: Sequence[str],
-        ring_settings: Sequence[int],
-        reflector_name: str,
-        plug_pairs: Sequence[tuple[str, str]],
-        greek_rotor_name: str = "BETA",
-    ) -> EnigmaConfig:
-        return EnigmaConfig(
-            rotor_order=tuple(rotor_order),
-            ring_settings=tuple(ring_settings),
-            key=key,
-            reflector_name=reflector_name,
-            plugboard_pairs=tuple(plug_pairs),
-            greek_rotor_name=greek_rotor_name,
-            mode=mode,
+def read_message(prompt: str) -> str:
+    text = input(prompt)
+    if len(text) > MAX_MESSAGE_LENGTH:
+        raise ValueError(
+            f"Message must be at most {MAX_MESSAGE_LENGTH} characters, got {len(text)}"
         )
-
-    def _round_trip(  # noqa: PLR0913 -- one named setting per Enigma config field
-        self,
-        *,
-        text: str,
-        key: str,
-        mode: MachineModeName,
-        rotor_order: Sequence[str],
-        ring_settings: Sequence[int],
-        reflector_name: str,
-        plug_pairs: Sequence[tuple[str, str]],
-        greek_rotor_name: str = "BETA",
-    ) -> tuple[str, str, str]:
-        """Encrypt, then decrypt from the same initial rotor positions."""
-        config = self._build_config(
-            key=key,
-            mode=mode,
-            rotor_order=rotor_order,
-            ring_settings=ring_settings,
-            reflector_name=reflector_name,
-            plug_pairs=plug_pairs,
-            greek_rotor_name=greek_rotor_name,
-        )
-        machine = EnigmaMachine.from_config(config)
-        window = machine.window()
-        encrypted = machine.process_text(text)
-        machine.reset()
-        decrypted = machine.process_text(encrypted)
-        return window, encrypted, decrypted
+    return text
 
 
-class ThreeRotorCommand(CliCommand):
-    """CLI command for Wehrmacht/Naval three-rotor modes."""
+def round_trip(config: EnigmaConfig, text: str) -> str:
+    """Encrypt, then decrypt from the same initial rotor positions."""
 
-    def __init__(
-        self,
-        mode: MachineModeName,
-        default_reflector: ReflectorName,
-    ) -> None:
-        self.mode = mode
-        self.default_reflector = default_reflector
+    window, encrypted = process_config(config, text)
+    _, decrypted = process_config(config, encrypted)
+    return (
+        f"\nRotor window: [{window}]\nEncrypted:  {encrypted}\nDecrypted:  {decrypted}"
+    )
 
-    def execute(self) -> str:
-        text = input("\nEnter message (max 128 chars): ")[:MAX_MESSAGE_LENGTH]
-        key = input("Enter starting positions (e.g. ABC): ")
-        rotor_order = prompt_rotor_order()
-        ring_settings = prompt_ring_settings(3)
-        reflector_name = prompt_reflector(
-            f"Reflector (B/C, default {self.default_reflector.value}): ",
-            self.default_reflector,
+
+def run_three_rotor(mode: MachineModeName, default_reflector: ReflectorName) -> str:
+    """Run a Wehrmacht/Naval three-rotor message."""
+
+    text = read_message("\nEnter message (max 128 chars): ")
+    # Arguments are evaluated in order, so this is also the prompt order.
+    config = EnigmaConfig(
+        key=input("Enter starting positions (e.g. ABC): "),
+        rotor_order=prompt_rotor_order(),
+        ring_settings=prompt_ring_settings(3),
+        reflector_name=prompt_reflector(
+            f"Reflector (B/C, default {default_reflector.value}): ",
+            default_reflector,
             {ReflectorName.B, ReflectorName.C},
-        )
-        plug_pairs = prompt_plugboard()
-
-        window, encrypted, decrypted = self._round_trip(
-            text=text,
-            key=key,
-            mode=self.mode,
-            rotor_order=rotor_order,
-            ring_settings=ring_settings,
-            reflector_name=reflector_name,
-            plug_pairs=plug_pairs,
-        )
-        return (
-            f"\nRotor window: [{window}]\n"
-            f"Encrypted:  {encrypted}\n"
-            f"Decrypted:  {decrypted}"
-        )
+        ),
+        plugboard_pairs=prompt_plugboard(),
+        mode=mode,
+    )
+    return round_trip(config, text)
 
 
-class M4Command(CliCommand):
-    """CLI command for the four-rotor M4 mode."""
+def run_m4() -> str:
+    """Run a four-rotor M4 message."""
 
-    def execute(self) -> str:
-        text = input("\nEnter message (max 128 chars): ")[:MAX_MESSAGE_LENGTH]
-        key = input("Enter starting positions (e.g. ABCD): ")
-        rotor_order = prompt_rotor_order()
-        ring_settings = prompt_ring_settings(4)
-        greek_rotor_name = prompt_greek_rotor()
-        reflector_name = prompt_reflector(
+    text = read_message("\nEnter message (max 128 chars): ")
+    # Arguments are evaluated in order, so this is also the prompt order.
+    config = EnigmaConfig(
+        key=input("Enter starting positions (e.g. ABCD): "),
+        rotor_order=prompt_rotor_order(),
+        ring_settings=prompt_ring_settings(4),
+        greek_rotor_name=prompt_greek_rotor(),
+        reflector_name=prompt_reflector(
             "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
             ReflectorName.B_THIN,
             {ReflectorName.B_THIN, ReflectorName.C_THIN},
-        )
-        plug_pairs = prompt_plugboard()
-
-        window, encrypted, decrypted = self._round_trip(
-            text=text,
-            key=key,
-            mode=MachineModeName.M4,
-            rotor_order=rotor_order,
-            ring_settings=ring_settings,
-            reflector_name=reflector_name,
-            plug_pairs=plug_pairs,
-            greek_rotor_name=greek_rotor_name,
-        )
-        return (
-            f"\nRotor window: [{window}]\n"
-            f"Encrypted:  {encrypted}\n"
-            f"Decrypted:  {decrypted}"
-        )
+        ),
+        plugboard_pairs=prompt_plugboard(),
+        mode=MachineModeName.M4,
+    )
+    return round_trip(config, text)
 
 
-class DailyKeySheetCommand(CliCommand):
-    """CLI command for historical daily key sheet simulation."""
+def run_daily_key_sheet() -> str:
+    """Simulate a historical daily key sheet."""
 
-    def execute(self) -> str:
-        print("\n=== DAILY KEY SHEET MODE ===")
-        print("Simulate a historical Enigma daily key setup.")
-        print("\n--- Daily Settings (fixed for all messages that day) ---")
+    print("\n=== DAILY KEY SHEET MODE ===")
+    print("Simulate a historical Enigma daily key setup.")
+    print("\n--- Daily Settings (fixed for all messages that day) ---")
 
-        rotor_order = prompt_rotor_order()
-        ring_settings = prompt_ring_settings(3)
-        reflector_name = prompt_reflector(
-            "Reflector (B/C, default B): ",
-            ReflectorName.B,
-            {ReflectorName.B, ReflectorName.C},
-        )
-        plug_pairs = prompt_plugboard()
+    rotor_order = prompt_rotor_order()
+    ring_settings = prompt_ring_settings(3)
+    reflector_name = prompt_reflector(
+        "Reflector (B/C, default B): ",
+        ReflectorName.B,
+        {ReflectorName.B, ReflectorName.C},
+    )
+    plug_pairs = prompt_plugboard()
 
-        print("\n--- Per-Message Settings (ground setting) ---")
-        ground_setting = input("Enter ground setting (3 letters, e.g. AAA): ")
+    print("\n--- Per-Message Settings (ground setting) ---")
+    ground_setting = input("Enter ground setting (3 letters, e.g. AAA): ")
 
-        print("\n--- Operator Choice (message key, encrypted) ---")
-        message_key_encrypted = input(
-            "Enter encrypted message key (3 letters, e.g. QWE): "
-        )
+    print("\n--- Operator Choice (message key, encrypted) ---")
+    message_key_encrypted = input("Enter encrypted message key (3 letters, e.g. QWE): ")
 
-        key_config = self._build_config(
-            key=ground_setting,
-            mode=MachineModeName.WEHRMACHT,
-            rotor_order=rotor_order,
-            ring_settings=ring_settings,
-            reflector_name=reflector_name,
-            plug_pairs=plug_pairs,
-        )
-        _, message_key = process_config(key_config, message_key_encrypted)
+    config = EnigmaConfig(
+        key=ground_setting,
+        mode=MachineModeName.WEHRMACHT,
+        rotor_order=rotor_order,
+        ring_settings=ring_settings,
+        reflector_name=reflector_name,
+        plugboard_pairs=plug_pairs,
+    )
+    _, message_key = process_config(config, message_key_encrypted)
 
-        text = input("\nEnter message to encrypt: ")[:MAX_MESSAGE_LENGTH]
-        if not text:
-            return "No message entered."
+    text = read_message("\nEnter message to encrypt: ")
+    if not text:
+        return "No message entered."
 
-        _, encrypted, decrypted = self._round_trip(
-            text=text,
-            key=message_key,
-            mode=MachineModeName.WEHRMACHT,
-            rotor_order=rotor_order,
-            ring_settings=ring_settings,
-            reflector_name=reflector_name,
-            plug_pairs=plug_pairs,
-        )
+    config = replace(config, key=message_key)
+    _, encrypted = process_config(config, text)
+    _, decrypted = process_config(config, encrypted)
 
-        return (
-            f"Rotor order: {' '.join(rotor_order)}\n"
-            f"Ring settings: {' '.join(str(item) for item in ring_settings)}\n"
-            f"Reflector: {reflector_name}\n"
-            f"Message key decrypted: {message_key}\n"
-            f"Plaintext:  {text}\n"
-            f"Ciphertext: {encrypted}\n"
-            f"Decrypted: {decrypted}"
-        )
+    return (
+        f"Rotor order: {' '.join(rotor_order)}\n"
+        f"Ring settings: {' '.join(str(item) for item in ring_settings)}\n"
+        f"Reflector: {reflector_name}\n"
+        f"Message key decrypted: {message_key}\n"
+        f"Plaintext:  {text}\n"
+        f"Ciphertext: {encrypted}\n"
+        f"Decrypted: {decrypted}"
+    )
 
 
 def main() -> None:
@@ -302,23 +224,24 @@ def main() -> None:
     print("2 - Naval / 3-rotor")
     print("3 - M4 (4th thin rotor + thin reflector)")
 
-    commands: dict[str, CliCommand] = {
-        "0": DailyKeySheetCommand(),
-        "1": ThreeRotorCommand(MachineModeName.WEHRMACHT, ReflectorName.B),
-        "2": ThreeRotorCommand(MachineModeName.NAVAL, ReflectorName.C),
-        "3": M4Command(),
+    commands: dict[str, Callable[[], str]] = {
+        "0": run_daily_key_sheet,
+        "1": partial(run_three_rotor, MachineModeName.WEHRMACHT, ReflectorName.B),
+        "2": partial(run_three_rotor, MachineModeName.NAVAL, ReflectorName.C),
+        "3": run_m4,
     }
 
-    choice = input("\nSelect mode: ").strip()
-    command = commands.get(choice)
-    if command is None:
-        print("Invalid choice.")
-        return
-
     try:
-        print(command.execute())
+        choice = input("\nSelect mode: ").strip()
+        command = commands.get(choice)
+        if command is None:
+            print("Invalid choice.")
+            return
+        print(command())
     except ValueError as exc:
         print(f"Configuration error: {exc}")
+    except (EOFError, KeyboardInterrupt):
+        print("\nInput ended.")
 
 
 if __name__ == "__main__":
