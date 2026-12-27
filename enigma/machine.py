@@ -14,7 +14,7 @@ from .alphabet import (
 )
 from .config import EnigmaConfig
 from .data import REFLECTORS, ROTOR_SPECS
-from .modes import MODE_SPECS
+from .modes import M4_REFLECTORS, MODE_SPECS, THREE_ROTOR_REFLECTORS
 from .plugboard import Plugboard
 from .rotors import Rotor, RotorState
 
@@ -170,14 +170,24 @@ class EnigmaMachine:
             raise ValueError(f"Unknown reflector: {reflector_name}")
         if not isinstance(plugboard, Plugboard):
             raise TypeError("EnigmaMachine plugboard must be a Plugboard instance")
-        if greek_rotor is None:
-            return
-        if not isinstance(greek_rotor, Rotor):
-            raise TypeError("Greek rotor must be a Rotor instance")
-        if greek_rotor.name not in GREEK_ROTORS:
-            raise ValueError("Greek rotor must be BETA or GAMMA")
-        if greek_rotor.can_step:
-            raise ValueError("Greek rotor must not step")
+        _validate_greek_rotor(greek_rotor, reflector_name)
+
+
+def _validate_greek_rotor(greek_rotor: Rotor | None, reflector_name: str) -> None:
+    """Thin reflectors need a Greek rotor, and a Greek rotor needs one of them."""
+
+    if greek_rotor is None:
+        if reflector_name not in THREE_ROTOR_REFLECTORS:
+            raise ValueError("Thin reflectors require a Greek rotor")
+        return
+    if not isinstance(greek_rotor, Rotor):
+        raise TypeError("Greek rotor must be a Rotor instance")
+    if greek_rotor.name not in GREEK_ROTORS:
+        raise ValueError("Greek rotor must be BETA or GAMMA")
+    if greek_rotor.can_step:
+        raise ValueError("Greek rotor must not step")
+    if reflector_name not in M4_REFLECTORS:
+        raise ValueError("A Greek rotor requires a thin reflector")
 
 
 def _should_step_rotors(

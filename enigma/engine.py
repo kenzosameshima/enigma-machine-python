@@ -30,12 +30,14 @@ def enigma_process(  # noqa: PLR0913, PLR0917 -- public signature, kept stable
     plugboard pairs raise ValueError.
     """
 
+    # EnigmaConfig validates and converts the sequences; converting them here
+    # would leak TypeError for non-iterables.
     config = EnigmaConfig(
-        rotor_order=tuple(rotor_order),
-        ring_settings=tuple(ring_settings),
+        rotor_order=rotor_order,  # type: ignore[arg-type]
+        ring_settings=ring_settings,  # type: ignore[arg-type]
         key=key,
         reflector_name=reflector_name,
-        plugboard_pairs=tuple(plug_pairs or ()),
+        plugboard_pairs=() if plug_pairs is None else plug_pairs,  # type: ignore[arg-type]
         greek_rotor_name=greek_rotor_name,
         mode=mode_name_for(mode),
     )

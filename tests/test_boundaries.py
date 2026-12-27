@@ -45,6 +45,48 @@ from enigma.plugboard import normalize_pair
             {"ring_settings": (1, "bad", 1)},
             "Ring settings must be integers between 1 and 26",
         ),
+        (
+            {"ring_settings": (1.9, 1, 1)},
+            "Ring settings must be integers between 1 and 26",
+        ),
+        (
+            {"ring_settings": (1, True, 1)},
+            "Ring settings must be integers between 1 and 26",
+        ),
+        (
+            {"ring_settings": (1, 1, "3")},
+            "Ring settings must be integers between 1 and 26",
+        ),
+        (
+            {"ring_settings": (1, float("inf"), 1)},
+            "Ring settings must be integers between 1 and 26",
+        ),
+        ({"ring_settings": None}, "Ring settings must be integers between 1 and 26"),
+        ({"ring_settings": 5}, "Ring settings must be integers between 1 and 26"),
+        (
+            {"rotor_order": None},
+            "Rotor order must be a sequence of rotor names",
+        ),
+        (
+            {"rotor_order": 5},
+            "Rotor order must be a sequence of rotor names",
+        ),
+        (
+            {"rotor_order": "III"},
+            "Rotor order must be a sequence of rotor names",
+        ),
+        (
+            {"plugboard_pairs": None},
+            "Plugboard pairs must be a sequence of two-letter pairs",
+        ),
+        (
+            {"plugboard_pairs": 5},
+            "Plugboard pairs must be a sequence of two-letter pairs",
+        ),
+        (
+            {"plugboard_pairs": (1,)},
+            "Plugboard pairs must be a sequence of two-letter pairs",
+        ),
         ({"ring_settings": (1, 1)}, "3-rotor mode requires 3 ring settings"),
         ({"ring_settings": (1, 1, 1, 1)}, "3-rotor mode requires 3 ring settings"),
         (
@@ -183,6 +225,21 @@ def test_direct_machine_rejects_wrong_stepping_ability() -> None:
     rotors[0] = make_rotor("I", can_step=False)
     with pytest.raises(ValueError, match=r"^Moving rotors must be able to step$"):
         EnigmaMachine(rotors, "B", Plugboard())
+
+
+@pytest.mark.parametrize("reflector", ["B_THIN", "C_THIN"])
+def test_direct_machine_rejects_thin_reflector_without_greek(reflector: str) -> None:
+    rotors = [make_rotor(name) for name in ("I", "II", "III")]
+    with pytest.raises(ValueError, match=r"^Thin reflectors require a Greek rotor$"):
+        EnigmaMachine(rotors, reflector, Plugboard())
+
+
+@pytest.mark.parametrize("reflector", ["B", "C"])
+def test_direct_machine_rejects_greek_with_thick_reflector(reflector: str) -> None:
+    rotors = [make_rotor(name) for name in ("I", "II", "III")]
+    greek = make_rotor("BETA", can_step=False)
+    with pytest.raises(ValueError, match=r"^A Greek rotor requires a thin reflector$"):
+        EnigmaMachine(rotors, reflector, Plugboard(), greek)
 
 
 @pytest.mark.parametrize("name", list(ROTOR_SPECS))
