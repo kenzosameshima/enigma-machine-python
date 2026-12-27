@@ -16,7 +16,7 @@ configuration -> construction -> machine execution -> interface
 
 Use Python 3.10 or newer.
 
-Current prerelease version: `0.2.2-alpha`.
+Current version: `2.0.0`.
 
 ```bash
 git clone <repo-url>
@@ -183,13 +183,13 @@ Three-rotor modes:
 
 - `wehrmacht`
 - `naval`
-- Uses exactly three moving rotors.
+- Uses exactly three moving rotors: I-V for `wehrmacht`, I-VIII for `naval`.
 - Supports reflectors `B` and `C`.
 
 M4 mode:
 
 - `m4`
-- Uses three moving rotors plus one fixed Greek rotor.
+- Uses three moving rotors (I-VIII) plus one fixed Greek rotor.
 - Supports Greek rotors `BETA` and `GAMMA`.
 - Supports thin reflectors `B_THIN` and `C_THIN`.
 
@@ -201,13 +201,15 @@ Moving rotors are selected left-to-right:
 rotor_order = ("I", "II", "III")
 ```
 
-Supported moving rotors are `I`, `II`, `III`, `IV`, and `V`. A moving rotor
-cannot be repeated in the same configuration. Only ASCII a-z input is
+Supported moving rotors are `I`, `II`, `III`, `IV`, and `V` in every mode, plus
+the Kriegsmarine rotors `VI`, `VII`, and `VIII` in `naval` and `m4`. Rotors
+VI-VIII have two turnover notches, at `Z` and `M`. A moving rotor cannot be repeated in the same configuration. Only ASCII a-z input is
 normalized to uppercase; see "Strict ASCII validation" below.
 
 ## Ring Settings
 
-Ring settings are one-based integers from 1 to 26:
+Ring settings are one-based integers from 1 to 26. Floats, booleans and numeric
+strings are rejected rather than converted:
 
 ```python
 ring_settings = (1, 14, 26)
@@ -283,7 +285,9 @@ M4 mode uses thin reflectors:
 - `B_THIN`
 - `C_THIN`
 
-The mode validator rejects incompatible reflector combinations.
+The mode validator rejects incompatible reflector combinations. Constructing
+`EnigmaMachine` directly also requires a Greek rotor with a thin reflector, and
+only with one.
 
 ### M4 setting order
 
@@ -317,8 +321,8 @@ EnigmaConfig(
 
 ## Historical Fidelity
 
-The implementation models the Enigma I (Wehrmacht/Luftwaffe), the same
-three-rotor machine under the `naval` name, and the Kriegsmarine M4:
+The implementation models the Enigma I (Wehrmacht/Luftwaffe) as `wehrmacht`, the
+three-rotor Kriegsmarine M3 as `naval`, and the Kriegsmarine M4:
 
 - Rotor and reflector wirings and turnover letters (`enigma/data.py`) match the
   tables in Wikipedia's "Enigma rotor details", which cite Crypto Museum.
@@ -328,7 +332,8 @@ three-rotor machine under the `naval` name, and the Kriegsmarine M4:
   plugboard. Rotors step before the electrical path is evaluated.
 - The notch is fixed to the alphabet ring, so turnover depends only on the
   window letter; the ring setting only rotates the wiring.
-- `naval` currently behaves exactly like `wehrmacht`: rotors I-V only.
+- Rotors VI-VIII were issued only to the Kriegsmarine, so `wehrmacht` rejects
+  them. With rotors I-V, `naval` and `wehrmacht` give identical output.
 - The plugboard limit of 10 pairs follows wartime procedure; the hardware could
   take 13 cables.
 - The software conventions (case handling, pass-through of non-letters) are not
@@ -435,9 +440,11 @@ message vectors. Published examples anchor the reference model separately.
 `tests/test_historical.py` checks published messages the code did not generate:
 Wikipedia "Enigma rotor details" (`AAAAA` to `BDZGO` / `EWTYX`, rotor I
 ring-setting offset), German Wikipedia "Enigma (Maschine)" section "Funkspruch"
-(indicator and message body with non-default rings, crossing a turnover), and
-the M4 Project U-264 message of 25 November 1942
-(<https://ciphermachinesandcryptology.com/en/m4project.htm>).
+(indicator and message body with non-default rings, crossing a turnover), the
+M4 Project U-264 message of 25 November 1942
+(<https://ciphermachinesandcryptology.com/en/m4project.htm>), and the Crypto
+Museum message P1030681 of 1 May 1945, which uses rotors V, VI and VIII
+(<https://www.cryptomuseum.com/crypto/enigma/msg/p1030681.htm>).
 `tests/test_known_answers.py` remains the pre-refactor characterization set;
 its 225 string/number literals are unchanged.
 
@@ -518,7 +525,7 @@ python3 -m mypy enigma tests
 ```
 
 GitHub Actions runs tests with coverage, Ruff (lint and format check), and
-mypy on Python 3.10, 3.11, 3.12, and 3.13.
+mypy on Python 3.10, 3.11, 3.12, 3.13, and 3.14.
 
 To catch Ruff's checks before committing, install the pinned pre-commit hooks
 once per clone:
@@ -563,8 +570,7 @@ distribution is an explicit goal for that release.
 - Does not implement the Uhr switch box.
 - Does not implement an expanded plugboard beyond standard pair swapping.
 - Does not implement full naval indicator procedures.
-- Does not implement rotors VI-VIII, the Enigma M3 naval variant that used
-  them, or commercial, Abwehr, or rewirable-reflector (UKW-D) models.
+- Does not implement commercial, Abwehr, or rewirable-reflector (UKW-D) models.
 - Does not model operator mistakes or message-key traffic analysis workflows.
 - Does not provide modern cryptographic security and should not be used to
   protect real data.

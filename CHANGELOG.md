@@ -1,6 +1,28 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+### Naval rotors, stricter configuration and CLI
+
+- Add Kriegsmarine rotors VI, VII and VIII, with turnover notches at `Z` and
+  `M`, to `naval` and `m4` modes and their CLI prompts. `wehrmacht` keeps
+  rotors I-V. Verified against Crypto Museum message P1030681 and the
+  independent reference model.
+- **Breaking:** ring settings must be real integers. `1.9`, `True` and `"3"`
+  were silently converted and now raise `ValueError`; so do integer-like types
+  that are not `int` subclasses, such as NumPy integers.
+- **Breaking:** `EnigmaMachine(...)` rejects a thin reflector without a Greek
+  rotor, and a Greek rotor with reflector `B` or `C`.
+- Malformed `rotor_order`, `ring_settings` and plugboard pair containers raise
+  `ValueError` instead of leaking `TypeError` or `OverflowError`.
+- `EnigmaConfig.plugboard_pairs` is stored in uppercase, so configurations that
+  differ only in letter case compare equal.
+- **Breaking:** replace the CLI classes `CliCommand`, `ThreeRotorCommand`,
+  `M4Command` and `DailyKeySheetCommand` with functions.
+- The CLI reports messages over 128 characters as an error instead of cutting
+  them, and ends without a traceback on end of input or Ctrl+C. Its rotor
+  order errors now use the same wording as `EnigmaConfig`.
+- Test on Python 3.14 in CI.
 
 ### Breaking input-validation change
 
@@ -89,7 +111,8 @@ intentionally changes non-ASCII normalization.
 ### Added
 
 - `tests/test_historical.py`: known-answer tests from published sources
-  (Wikipedia, German Wikipedia "Funkspruch", M4 Project U-264).
+  (Wikipedia, German Wikipedia "Funkspruch", M4 Project U-264, Crypto Museum
+  P1030681).
 - `benchmarks/throughput.py` and README sections on historical fidelity, the
   M4 setting order and the benchmark.
 - `EnigmaMachine.from_config(config)` as the machine construction entry
