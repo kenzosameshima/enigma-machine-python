@@ -88,6 +88,10 @@ intentionally changes non-ASCII normalization.
 
 ### Added
 
+- `tests/test_historical.py`: known-answer tests from published sources
+  (Wikipedia, German Wikipedia "Funkspruch", M4 Project U-264).
+- `benchmarks/throughput.py` and README sections on historical fidelity, the
+  M4 setting order and the benchmark.
 - `EnigmaMachine.from_config(config)` as the machine construction entry
   point.
 - `Rotor.clone()`, `Rotor.snapshot()`, and `Rotor.restore()`, replacing
