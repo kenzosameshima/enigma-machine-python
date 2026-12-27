@@ -23,6 +23,7 @@
   them, and ends without a traceback on end of input or Ctrl+C. Its rotor
   order errors now use the same wording as `EnigmaConfig`.
 - Test on Python 3.14 in CI.
+- License the project under MIT; building now needs setuptools 77 or newer.
 
 ### Breaking input-validation change
 

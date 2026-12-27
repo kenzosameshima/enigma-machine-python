@@ -582,3 +582,7 @@ distribution is an explicit goal for that release.
 - Expand type coverage where it improves readability.
 - Keep the public API stable while tightening validation around invalid input.
 - Preserve the small, explicit architecture for educational use.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
