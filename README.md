@@ -171,8 +171,8 @@ Greek rotors, and invalid plugboard pairs. `EnigmaConfig` validates every field
 in `__post_init__`, on every construction path.
 
 `EnigmaMachine.from_config()` returns a fresh machine built from an
-already-validated `EnigmaConfig`. Construction â€” through `from_config` or by
-calling `EnigmaMachine()` directly â€” always defensively clones the rotors
+already-validated `EnigmaConfig`. Construction — through `from_config` or by
+calling `EnigmaMachine()` directly — always defensively clones the rotors
 passed in, so separate machines never share stepping state, even when built
 from the same `Rotor` objects. Call `machine.reset()` to rewind a machine to
 the rotor positions it was constructed with, without building a new one.
@@ -285,6 +285,55 @@ M4 mode uses thin reflectors:
 
 The mode validator rejects incompatible reflector combinations.
 
+### M4 setting order
+
+In M4 mode, `key`, `ring_settings` and `EnigmaMachine.window()` all list the
+three moving rotors left to right and then the Greek rotor, whereas the physical
+machine shows the Greek rotor leftmost. The U-264 message from the M4 Project (Greek rotor Beta, rotors
+II IV I, rings A A A V, start V J N A) is configured as:
+
+```python
+EnigmaConfig(
+    mode=MachineModeName.M4,
+    rotor_order=("II", "IV", "I"),
+    key="JNAV",  # window shows "JNA V"
+    ring_settings=(1, 1, 22, 1),  # rings A A V, then Greek ring A
+    reflector_name="B_THIN",
+    greek_rotor_name="BETA",
+    plugboard_pairs=(
+        ("A", "T"),
+        ("B", "L"),
+        ("D", "F"),
+        ("G", "J"),
+        ("H", "M"),
+        ("N", "W"),
+        ("O", "P"),
+        ("Q", "Y"),
+        ("R", "Z"),
+        ("V", "X"),
+    ),
+)
+```
+
+## Historical Fidelity
+
+The implementation models the Enigma I (Wehrmacht/Luftwaffe), the same
+three-rotor machine under the `naval` name, and the Kriegsmarine M4:
+
+- Rotor and reflector wirings and turnover letters (`enigma/data.py`) match the
+  tables in Wikipedia's "Enigma rotor details", which cite Crypto Museum.
+- The entry wheel (ETW) of these models is the identity, so it is not modeled.
+- Signal path: plugboard, rotors right to left, Greek rotor (M4), reflector,
+  back through the Greek rotor and rotors left to right on the inverse wiring,
+  plugboard. Rotors step before the electrical path is evaluated.
+- The notch is fixed to the alphabet ring, so turnover depends only on the
+  window letter; the ring setting only rotates the wiring.
+- `naval` currently behaves exactly like `wehrmacht`: rotors I-V only.
+- The plugboard limit of 10 pairs follows wartime procedure; the hardware could
+  take 13 cables.
+- The software conventions (case handling, pass-through of non-letters) are not
+  historical properties; see "Strict ASCII validation" above.
+
 ## M4 And Double-Step
 
 M4 adds a fixed Greek rotor between the moving rotor stack and the thin
@@ -310,8 +359,8 @@ does shift the *wiring* offset used during encoding (`Rotor.encode_forward`
 and `encode_backward` correctly apply `position - ring`), so it's a natural
 but incorrect assumption that the same offset should apply to notch
 detection. It shouldn't, because of where the notch physically lives. The
-alphabet ring â€” the part that both carries the turnover notch and shows the
-window letter â€” can be rotated relative to the internal wiring core (that
+alphabet ring — the part that both carries the turnover notch and shows the
+window letter — can be rotated relative to the internal wiring core (that
 rotation *is* the ring setting), but the notch and the window letter are
 fixed to each other on that same ring. Turning the ring setting knob moves
 the wiring relative to the notch; it never moves the notch relative to the
@@ -325,8 +374,8 @@ into the turnover check:
 return (self.position + self.ring) % 26 in self.notches
 ```
 
-This meant any configuration using a non-default ring setting â€” the
-historically normal case, not the exception â€” would step the wrong rotor on
+This meant any configuration using a non-default ring setting — the
+historically normal case, not the exception — would step the wrong rotor on
 the wrong keystroke, silently diverging from a real Enigma's keystream past
 the first turnover. It shipped unnoticed because the only ring-setting test
 vector in the suite (`ring_settings=(20, 13, 5)`, `HELLOWORLD`) happens not
@@ -383,6 +432,12 @@ implements an independent contact-pair model from the published wiring at
 <https://www.cryptomuseum.com/crypto/enigma/wiring.htm>, without importing
 `enigma`. These are explicitly differential tests, not claimed historical
 message vectors. Published examples anchor the reference model separately.
+`tests/test_historical.py` checks published messages the code did not generate:
+Wikipedia "Enigma rotor details" (`AAAAA` to `BDZGO` / `EWTYX`, rotor I
+ring-setting offset), German Wikipedia "Enigma (Maschine)" section "Funkspruch"
+(indicator and message body with non-default rings, crossing a turnover), and
+the M4 Project U-264 message of 25 November 1942
+(<https://ciphermachinesandcryptology.com/en/m4project.htm>).
 `tests/test_known_answers.py` remains the pre-refactor characterization set;
 its 225 string/number literals are unchanged.
 
@@ -473,6 +528,17 @@ pip install pre-commit
 pre-commit install
 ```
 
+## Benchmark
+
+```bash
+python3 benchmarks/throughput.py               # this checkout
+python3 benchmarks/throughput.py ../other-tree # another revision's checkout
+```
+
+Prints timings, throughput, peak traced memory and an output hash; matching
+hashes confirm two revisions did identical work. The script uses the
+`EnigmaConfig` API, so it runs only against revisions that have it.
+
 ## Release Preparation
 
 Before tagging a release:
@@ -497,6 +563,8 @@ distribution is an explicit goal for that release.
 - Does not implement the Uhr switch box.
 - Does not implement an expanded plugboard beyond standard pair swapping.
 - Does not implement full naval indicator procedures.
+- Does not implement rotors VI-VIII, the Enigma M3 naval variant that used
+  them, or commercial, Abwehr, or rewirable-reflector (UKW-D) models.
 - Does not model operator mistakes or message-key traffic analysis workflows.
 - Does not provide modern cryptographic security and should not be used to
   protect real data.
