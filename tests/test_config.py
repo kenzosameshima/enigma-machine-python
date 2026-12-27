@@ -5,9 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from helpers import make_machine
+from helpers import make_machine, make_rotor
 
-from enigma import EnigmaConfig, MachineModeName, enigma_process
+from enigma import (
+    EnigmaConfig,
+    EnigmaMachine,
+    MachineModeName,
+    Plugboard,
+    enigma_process,
+)
 
 
 def test_from_config_creates_independent_rotor_states() -> None:
@@ -168,3 +174,36 @@ def test_config_stores_normalized_plugboard_pairs() -> None:
     assert lower == upper
     assert lower.plugboard_pairs == (("A", "B"),)
     assert hash(lower) == hash(upper)
+
+
+@pytest.mark.parametrize("rotor", ["VI", "VII", "VIII"])
+def test_wehrmacht_rejects_kriegsmarine_rotors(rotor: str) -> None:
+    with pytest.raises(
+        ValueError, match=r"^Moving rotors must be selected from I, II, III, IV, V$"
+    ):
+        make_machine(rotor_order=("I", "II", rotor))
+
+
+@pytest.mark.parametrize("rotor", ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"])
+def test_naval_m4_and_direct_machine_accept_every_moving_rotor(rotor: str) -> None:
+    others = [name for name in ("I", "II", "III") if name != rotor]
+    order = (rotor, *others[:2])
+
+    make_machine(mode="naval", rotor_order=order)
+    make_machine(
+        mode="m4",
+        rotor_order=order,
+        key="AAAA",
+        ring_settings=(1, 1, 1, 1),
+        reflector_name="B_THIN",
+    )
+    EnigmaMachine([make_rotor(name) for name in order], "B", Plugboard())
+
+
+@pytest.mark.parametrize("mode", ["naval", "m4"])
+def test_naval_rotor_error_lists_all_eight_in_numeric_order(mode: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"from I, II, III, IV, V, VI, VII, VIII$",
+    ):
+        EnigmaConfig(mode=MachineModeName(mode), rotor_order=("I", "II", "IX"))

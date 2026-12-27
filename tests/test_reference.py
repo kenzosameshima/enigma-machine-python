@@ -24,6 +24,74 @@ def test_every_order_against_independent_contacts(order: tuple[str, str, str]) -
     )
 
 
+ALL_ROTORS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+NAVAL_ORDERS = [
+    order for order in permutations(ALL_ROTORS, 3) if {"VI", "VII", "VIII"} & set(order)
+]
+
+
+@pytest.mark.parametrize("order", NAVAL_ORDERS)
+def test_every_naval_order_against_independent_contacts(
+    order: tuple[str, str, str],
+) -> None:
+    # [-1] starts VI-VIII on their second notch, M.
+    key = "A" + TURNOVER[order[1]][-1] + TURNOVER[order[2]][-1]
+    rings = (26, 13, 2)
+    text = "AZBYCXDW"
+    expected = reference_process(
+        text, order=order, windows=key, rings=rings, reflector="C"
+    )
+    assert (
+        enigma_process(
+            text,
+            key,
+            mode="naval",
+            rotor_order=order,
+            ring_settings=rings,
+            reflector_name="C",
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        ("VI", "VII", "VIII"),
+        ("VIII", "VI", "VII"),
+        ("VII", "VIII", "VI"),
+        ("I", "VI", "III"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["naval", "m4"])
+def test_double_notch_differential_long_text(
+    mode: str, order: tuple[str, str, str]
+) -> None:
+    m4 = mode == "m4"
+    reflector = "C_THIN" if m4 else "C"
+    # Long enough for the right rotor to pass both Z and M several times.
+    text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 10
+    expected = reference_process(
+        text,
+        order=("GAMMA", *order) if m4 else order,
+        windows="QALK" if m4 else "ALK",
+        rings=(7, 26, 13, 2) if m4 else (26, 13, 2),
+        reflector=reflector,
+    )
+    assert (
+        enigma_process(
+            text,
+            "ALKQ" if m4 else "ALK",
+            mode=mode,
+            rotor_order=order,
+            ring_settings=(26, 13, 2, 7) if m4 else (26, 13, 2),
+            reflector_name=reflector,
+            greek_rotor_name="GAMMA",
+        )
+        == expected
+    )
+
+
 # Published examples, including rings, plugboard, turnover and double-step:
 # https://kerryb.github.io/enigma/#test-cases
 # M3 I-V/B share Enigma I wiring: https://www.cryptomuseum.com/crypto/enigma/wiring.htm

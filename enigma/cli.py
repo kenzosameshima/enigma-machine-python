@@ -2,21 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from functools import partial
 
-from .alphabet import DEFAULT_ROTORS, MOVING_ROTORS, ascii_upper, is_base_letter
+from .alphabet import (
+    DEFAULT_ROTORS,
+    ENIGMA_I_ROTORS,
+    ascii_upper,
+    is_base_letter,
+    validate_moving_rotor_names,
+)
 from .config import EnigmaConfig
 from .machine import EnigmaMachine
-from .modes import MachineModeName, ReflectorName
+from .modes import MODE_SPECS, MachineModeName, ReflectorName
 from .plugboard import normalize_pairs
 
 MAX_MESSAGE_LENGTH = 128
 
 
-def prompt_rotor_order() -> tuple[str, str, str]:
-    print("Available moving rotors: I II III IV V")
+def prompt_rotor_order(
+    available: Collection[str] = ENIGMA_I_ROTORS,
+) -> tuple[str, ...]:
+    print("Available moving rotors: " + " ".join(sorted(available)))
     raw = ascii_upper(
         input("Enter rotor order left-to-right (e.g. I II III): ").strip()
     )
@@ -27,10 +35,7 @@ def prompt_rotor_order() -> tuple[str, str, str]:
         return DEFAULT_ROTORS
     if len(parts) != 3:
         raise ValueError("Rotor order must contain exactly 3 moving rotors")
-    if any(part not in MOVING_ROTORS for part in parts):
-        raise ValueError("Rotor order must use I, II, III, IV, or V")
-    if len(set(parts)) != 3:
-        raise ValueError("Rotor order cannot repeat rotors")
+    validate_moving_rotor_names(parts, available)
     return parts
 
 
@@ -132,7 +137,7 @@ def run_three_rotor(mode: MachineModeName, default_reflector: ReflectorName) -> 
     # Arguments are evaluated in order, so this is also the prompt order.
     config = EnigmaConfig(
         key=input("Enter starting positions (e.g. ABC): "),
-        rotor_order=prompt_rotor_order(),
+        rotor_order=prompt_rotor_order(MODE_SPECS[mode].moving_rotors),
         ring_settings=prompt_ring_settings(3),
         reflector_name=prompt_reflector(
             f"Reflector (B/C, default {default_reflector.value}): ",
@@ -152,7 +157,7 @@ def run_m4() -> str:
     # Arguments are evaluated in order, so this is also the prompt order.
     config = EnigmaConfig(
         key=input("Enter starting positions (e.g. ABCD): "),
-        rotor_order=prompt_rotor_order(),
+        rotor_order=prompt_rotor_order(MODE_SPECS[MachineModeName.M4].moving_rotors),
         ring_settings=prompt_ring_settings(4),
         greek_rotor_name=prompt_greek_rotor(),
         reflector_name=prompt_reflector(

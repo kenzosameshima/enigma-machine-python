@@ -91,9 +91,9 @@ def test_main_configuration_error_exits_without_reprompt(
         (
             cli.prompt_rotor_order,
             "I II VI",
-            "Rotor order must use I, II, III, IV, or V",
+            "Moving rotors must be selected from I, II, III, IV, V",
         ),
-        (cli.prompt_rotor_order, "I II II", "Rotor order cannot repeat rotors"),
+        (cli.prompt_rotor_order, "I II II", "Moving rotors must be unique"),
         (lambda: cli.prompt_ring_settings(3), "1 2", "Expected 3 ring settings"),
         (lambda: cli.prompt_ring_settings(3), "1 x 3", "Ring settings must be numeric"),
         (
@@ -182,7 +182,7 @@ def test_cli_rejects_unicode_plug_aliases(
         (
             cli.prompt_rotor_order,
             "\u0131 II III",
-            "Rotor order must use I, II, III, IV, or V",
+            "Moving rotors must be selected from I, II, III, IV, V",
         ),
         (
             lambda: cli.prompt_reflector(
@@ -262,3 +262,22 @@ def test_main_end_of_input_or_interrupt_exits_cleanly(
     monkeypatch.setattr(builtins, "input", answer)
     cli.main()
     assert capsys.readouterr().out.endswith("\nInput ended.\n")
+
+
+@pytest.mark.parametrize(
+    ("mode", "accepted"), [("0", False), ("1", False), ("2", True), ("3", True)]
+)
+def test_main_offers_naval_rotors_only_in_naval_modes(
+    mode: str,
+    accepted: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    answers = message_answers(mode, "hello")
+    answers[1 if mode == "0" else 3] = "VI VII VIII"
+    feed(monkeypatch, answers)
+    cli.main()
+    output = capsys.readouterr().out
+    assert ("rotors: I II III IV V VI VII VIII\n" in output) is accepted
+    assert output.rstrip().endswith("HELLO") is accepted
+    assert ("Configuration error: Moving rotors must" in output) is not accepted

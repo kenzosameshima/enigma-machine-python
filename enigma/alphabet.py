@@ -1,6 +1,6 @@
 """Alphabet and shared Enigma constants."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 BASE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 CHAR_TO_INDEX = {char: index for index, char in enumerate(BASE)}
@@ -9,7 +9,9 @@ DEFAULT_ROTORS = ("I", "II", "III")
 DEFAULT_RINGS = (1, 1, 1)
 DEFAULT_M4_RINGS = (1, 1, 1, 1)
 DEFAULT_POSITIONS = "AAA"
-MOVING_ROTORS = frozenset({"I", "II", "III", "IV", "V"})
+# Enigma I (wehrmacht) had rotors I-V only; VI-VIII were Kriegsmarine-only.
+ENIGMA_I_ROTORS = frozenset({"I", "II", "III", "IV", "V"})
+MOVING_ROTORS = ENIGMA_I_ROTORS | {"VI", "VII", "VIII"}
 GREEK_ROTORS = frozenset({"BETA", "GAMMA"})
 
 
@@ -25,11 +27,16 @@ def is_base_letter(char: str) -> bool:
     return char in CHAR_TO_INDEX
 
 
-def validate_moving_rotor_names(names: Sequence[str]) -> None:
+def validate_moving_rotor_names(
+    names: Sequence[str], allowed: Collection[str] = MOVING_ROTORS
+) -> None:
     """Shared rule for which rotor names are valid moving rotors."""
 
-    if any(name not in MOVING_ROTORS for name in names):
-        raise ValueError("Moving rotors must be selected from I, II, III, IV, V")
+    if any(name not in allowed for name in names):
+        # Roman numerals I-VIII happen to sort alphabetically in numeric order.
+        raise ValueError(
+            "Moving rotors must be selected from " + ", ".join(sorted(allowed))
+        )
     if len(set(names)) != len(names):
         raise ValueError("Moving rotors must be unique")
 

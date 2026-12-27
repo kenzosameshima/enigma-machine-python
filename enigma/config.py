@@ -57,7 +57,9 @@ def _normalize_greek_rotor_name(name: str) -> str:
     return ascii_upper(name.strip())
 
 
-def _validate_moving_rotors(rotor_order: Sequence[str]) -> tuple[str, ...]:
+def _validate_moving_rotors(
+    rotor_order: Sequence[str], allowed: frozenset[str]
+) -> tuple[str, ...]:
     message = "Rotor order must be a sequence of rotor names"
     if isinstance(rotor_order, str):
         raise ValueError(message)
@@ -66,7 +68,7 @@ def _validate_moving_rotors(rotor_order: Sequence[str]) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError(message) from exc
     normalized = tuple(_normalize_rotor_name(name) for name in names)
-    validate_moving_rotor_names(normalized)
+    validate_moving_rotor_names(normalized, allowed)
     return normalized
 
 
@@ -123,7 +125,9 @@ class EnigmaConfig:
 
         object.__setattr__(self, "mode", mode)
         object.__setattr__(
-            self, "rotor_order", _validate_moving_rotors(self.rotor_order)
+            self,
+            "rotor_order",
+            _validate_moving_rotors(self.rotor_order, MODE_SPECS[mode].moving_rotors),
         )
         object.__setattr__(
             self, "ring_settings", _validate_ring_settings(self.ring_settings)
