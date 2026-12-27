@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from .alphabet import ENIGMA_I_ROTORS, MOVING_ROTORS
+
 
 class MachineModeName(str, Enum):
     """Supported Enigma machine modes."""
@@ -36,11 +38,12 @@ M4_REFLECTORS = frozenset({ReflectorName.B_THIN.value, ReflectorName.C_THIN.valu
 
 @dataclass(frozen=True)
 class ModeSpec:
-    """Sizing and reflector rules for one machine mode."""
+    """Sizing, rotor and reflector rules for one machine mode."""
 
     label: str
     rotor_count: int
     moving_rotor_count: int
+    moving_rotors: frozenset[str]
     allowed_reflectors: frozenset[str]
     reflector_description: str
     requires_greek: bool
@@ -51,6 +54,7 @@ MODE_SPECS: dict[MachineModeName, ModeSpec] = {
         label="3-rotor mode",
         rotor_count=3,
         moving_rotor_count=3,
+        moving_rotors=ENIGMA_I_ROTORS,
         allowed_reflectors=THREE_ROTOR_REFLECTORS,
         reflector_description="reflector B or C",
         requires_greek=False,
@@ -59,6 +63,7 @@ MODE_SPECS: dict[MachineModeName, ModeSpec] = {
         label="3-rotor mode",
         rotor_count=3,
         moving_rotor_count=3,
+        moving_rotors=MOVING_ROTORS,
         allowed_reflectors=THREE_ROTOR_REFLECTORS,
         reflector_description="reflector B or C",
         requires_greek=False,
@@ -67,6 +72,7 @@ MODE_SPECS: dict[MachineModeName, ModeSpec] = {
         label="M4",
         rotor_count=4,
         moving_rotor_count=3,
+        moving_rotors=MOVING_ROTORS,
         allowed_reflectors=M4_REFLECTORS,
         reflector_description="thin reflectors: B_THIN or C_THIN",
         requires_greek=True,

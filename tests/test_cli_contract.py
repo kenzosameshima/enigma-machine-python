@@ -3,6 +3,7 @@
 import builtins
 import re
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 
@@ -90,9 +91,9 @@ def test_main_configuration_error_exits_without_reprompt(
         (
             cli.prompt_rotor_order,
             "I II VI",
-            "Rotor order must use I, II, III, IV, or V",
+            "Moving rotors must be selected from I, II, III, IV, V",
         ),
-        (cli.prompt_rotor_order, "I II II", "Rotor order cannot repeat rotors"),
+        (cli.prompt_rotor_order, "I II II", "Moving rotors must be unique"),
         (lambda: cli.prompt_ring_settings(3), "1 2", "Expected 3 ring settings"),
         (lambda: cli.prompt_ring_settings(3), "1 x 3", "Ring settings must be numeric"),
         (
@@ -131,25 +132,29 @@ def test_invalid_prompt_branch(
 
 
 @pytest.mark.parametrize(
-    ("command", "answers"),
+    ("command", "answers", "expected"),
     [
         (
-            cli.ThreeRotorCommand(MachineModeName.WEHRMACHT, ReflectorName.B),
+            partial(cli.run_three_rotor, MachineModeName.WEHRMACHT, ReflectorName.B),
             ["", "AAA", "", "", "", ""],
+            "Encrypted:  \nDecrypted:  ",
         ),
-        (cli.M4Command(), ["", "AAAA", "", "", "", "", ""]),
-        (cli.DailyKeySheetCommand(), ["", "", "", "", "AAA", "BDZ", ""]),
+        (cli.run_m4, ["", "AAAA", "", "", "", "", ""], "Encrypted:  \nDecrypted:  "),
+        (
+            cli.run_daily_key_sheet,
+            ["", "", "", "", "AAA", "BDZ", ""],
+            "No message entered.",
+        ),
     ],
 )
 def test_command_empty_message(
-    command: cli.CliCommand, answers: list[str], monkeypatch: pytest.MonkeyPatch
+    command: Callable[[], str],
+    answers: list[str],
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     feed(monkeypatch, answers)
-    output = command.execute()
-    if isinstance(command, cli.DailyKeySheetCommand):
-        assert output == "No message entered."
-    else:
-        assert output.endswith("Encrypted:  \nDecrypted:  ")
+    assert command().endswith(expected)
 
 
 def test_cli_normalizes_names_and_separators(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,7 +182,7 @@ def test_cli_rejects_unicode_plug_aliases(
         (
             cli.prompt_rotor_order,
             "\u0131 II III",
-            "Rotor order must use I, II, III, IV, or V",
+            "Moving rotors must be selected from I, II, III, IV, V",
         ),
         (
             lambda: cli.prompt_reflector(
@@ -198,3 +203,81 @@ def test_prompt_rejects_unicode_case_aliases(
     feed(monkeypatch, [answer])
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         prompt()
+
+
+def message_answers(mode: str, message: str) -> list[str]:
+    """Menu choice through the last prompt of mode, using default settings."""
+    if mode == "0":
+        return [mode, "", "", "", "", "AAA", "BDZ", message]
+    m4 = mode == "3"
+    return [mode, message, "AAAA" if m4 else "AAA", *([""] * (5 if m4 else 4))]
+
+
+@pytest.mark.parametrize("mode", ["0", "1", "2", "3"])
+def test_main_rejects_long_message_as_soon_as_entered(
+    mode: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = message_answers(mode, "A" * 129)
+    if mode != "0":
+        answers = answers[:2]
+    prompts = feed(monkeypatch, answers)
+    cli.main()
+    output = capsys.readouterr().out
+    assert output.endswith(
+        "Configuration error: Message must be at most 128 characters, got 129\n"
+    )
+    assert "Encrypted:" not in output
+    assert "Ciphertext:" not in output
+    assert len(prompts) == len(answers)
+
+
+@pytest.mark.parametrize("mode", ["0", "1", "2", "3"])
+def test_main_accepts_message_of_exactly_128(
+    mode: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    feed(monkeypatch, message_answers(mode, "A" * 128))
+    cli.main()
+    output = capsys.readouterr().out
+    decrypted = output.rstrip("\n").rpartition("Decrypted:")[2].strip()
+    assert decrypted.replace(" ", "") == "A" * 128
+
+
+@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
+@pytest.mark.parametrize(
+    "answers", [[], ["0"], ["1"], ["3", "hello"], ["0", "", "", "", "", "AAA", "BDZ"]]
+)
+def test_main_end_of_input_or_interrupt_exits_cleanly(
+    answers: list[str],
+    error: type[BaseException],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    iterator = iter(answers)
+
+    def answer(prompt: str = "") -> str:
+        for value in iterator:
+            return value
+        raise error
+
+    monkeypatch.setattr(builtins, "input", answer)
+    cli.main()
+    assert capsys.readouterr().out.endswith("\nInput ended.\n")
+
+
+@pytest.mark.parametrize(
+    ("mode", "accepted"), [("0", False), ("1", False), ("2", True), ("3", True)]
+)
+def test_main_offers_naval_rotors_only_in_naval_modes(
+    mode: str,
+    accepted: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    answers = message_answers(mode, "hello")
+    answers[1 if mode == "0" else 3] = "VI VII VIII"
+    feed(monkeypatch, answers)
+    cli.main()
+    output = capsys.readouterr().out
+    assert ("rotors: I II III IV V VI VII VIII\n" in output) is accepted
+    assert output.rstrip().endswith("HELLO") is accepted
+    assert ("Configuration error: Moving rotors must" in output) is not accepted

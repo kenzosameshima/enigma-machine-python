@@ -12,7 +12,16 @@ from enigma import EnigmaConfig, EnigmaMachine, Plugboard
 from enigma.modes import MachineModeName
 
 ORDERS = list(itertools.permutations(("I", "II", "III", "IV", "V"), 3))
-NOTCHES = {"I": "Q", "II": "E", "III": "V", "IV": "J", "V": "Z"}
+NOTCHES = {
+    "I": "Q",
+    "II": "E",
+    "III": "V",
+    "IV": "J",
+    "V": "Z",
+    "VI": "ZM",
+    "VII": "ZM",
+    "VIII": "ZM",
+}
 MODES = [
     (MachineModeName.WEHRMACHT, "B", "BETA"),
     (MachineModeName.WEHRMACHT, "C", "BETA"),
@@ -114,7 +123,7 @@ def test_generated_text_preserves_contract(
     assert all(board.swap(board.swap(c)) == c for c in string.ascii_uppercase)
 
 
-@pytest.mark.parametrize("name", ["I", "II", "III", "IV", "V", "BETA", "GAMMA"])
+@pytest.mark.parametrize("name", [*NOTCHES, "BETA", "GAMMA"])
 def test_rotor_inverse_permutations_for_every_ring_and_position(name: str) -> None:
     for ring, position in itertools.product(range(1, 27), string.ascii_uppercase):
         rotor = make_rotor(name, ring_setting=ring, position=position)
@@ -130,7 +139,7 @@ def test_rotor_inverse_permutations_for_every_ring_and_position(name: str) -> No
 def test_notch_is_fixed_for_every_ring_and_window(name: str, notch: str) -> None:
     for ring, position in itertools.product(range(1, 27), string.ascii_uppercase):
         rotor = make_rotor(name, ring_setting=ring, position=position)
-        assert rotor.at_notch() is (position == notch)
+        assert rotor.at_notch() is (position in notch)
 
 
 @pytest.mark.parametrize("order", ORDERS)

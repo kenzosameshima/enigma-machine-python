@@ -22,7 +22,7 @@ from .modes import (
     mode_name_for,
     validate_mode,
 )
-from .plugboard import Plugboard
+from .plugboard import normalize_pairs
 
 
 def _normalize_key_positions(key: str, rotor_count: int) -> str:
@@ -57,17 +57,30 @@ def _normalize_greek_rotor_name(name: str) -> str:
     return ascii_upper(name.strip())
 
 
-def _validate_moving_rotors(rotor_order: Sequence[str]) -> tuple[str, ...]:
-    normalized = tuple(_normalize_rotor_name(name) for name in rotor_order)
-    validate_moving_rotor_names(normalized)
+def _validate_moving_rotors(
+    rotor_order: Sequence[str], allowed: frozenset[str]
+) -> tuple[str, ...]:
+    message = "Rotor order must be a sequence of rotor names"
+    if isinstance(rotor_order, str):
+        raise ValueError(message)
+    try:
+        names = tuple(rotor_order)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    normalized = tuple(_normalize_rotor_name(name) for name in names)
+    validate_moving_rotor_names(normalized, allowed)
     return normalized
 
 
 def _validate_ring_settings(ring_settings: Sequence[int]) -> tuple[int, ...]:
+    message = "Ring settings must be integers between 1 and 26"
     try:
-        normalized = tuple(int(setting) for setting in ring_settings)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Ring settings must be integers between 1 and 26") from exc
+        normalized = tuple(ring_settings)
+    except TypeError as exc:
+        raise ValueError(message) from exc
+    # bool is an int subclass, but True is not a ring setting.
+    if any(isinstance(s, bool) or not isinstance(s, int) for s in normalized):
+        raise ValueError(message)
     if any(setting < 1 or setting > 26 for setting in normalized):
         raise ValueError("Ring settings must be between 1 and 26")
     return normalized
@@ -112,7 +125,9 @@ class EnigmaConfig:
 
         object.__setattr__(self, "mode", mode)
         object.__setattr__(
-            self, "rotor_order", _validate_moving_rotors(self.rotor_order)
+            self,
+            "rotor_order",
+            _validate_moving_rotors(self.rotor_order, MODE_SPECS[mode].moving_rotors),
         )
         object.__setattr__(
             self, "ring_settings", _validate_ring_settings(self.ring_settings)
@@ -130,11 +145,13 @@ class EnigmaConfig:
             "greek_rotor_name",
             _normalize_greek_rotor_name(self.greek_rotor_name),
         )
-        object.__setattr__(
-            self,
-            "plugboard_pairs",
-            tuple(tuple(pair) for pair in self.plugboard_pairs),
-        )
+        try:
+            # tuple(pair) keeps two-character strings such as "AB" working.
+            pairs = tuple(tuple(pair) for pair in self.plugboard_pairs)
+        except TypeError as exc:
+            raise ValueError(
+                "Plugboard pairs must be a sequence of two-letter pairs"
+            ) from exc
 
         _validate_reflector_and_greek(self)
         validate_mode(
@@ -143,4 +160,4 @@ class EnigmaConfig:
             ring_settings=self.ring_settings,
             reflector_name=self.reflector_name,
         )
-        Plugboard(self.plugboard_pairs)
+        object.__setattr__(self, "plugboard_pairs", normalize_pairs(pairs))  # type: ignore[arg-type]

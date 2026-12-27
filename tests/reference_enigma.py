@@ -19,10 +19,22 @@ WIRING = {
     "III": "BDFHJLCPRTXVZNYEIWGAKMUSQO",
     "IV": "ESOVPZJAYQUIRHXLNFTGKDCMWB",
     "V": "VZBRGITYUPSDNHLXAWMJQOFECK",
+    "VI": "JPGVOUMFYQBENHZRDKASXLICTW",
+    "VII": "NZJHGRCXMYSWBOUFAIVLPEKQDT",
+    "VIII": "FKQHTLXOCBJSPDZRAMEWNIUYGV",
     "BETA": "LEYJVCNIXWPBQMDRTAKZGFUHOS",
     "GAMMA": "FSOKANUERHMBTIYCWLQPZXVGJD",
 }
-TURNOVER = {"I": "Q", "II": "E", "III": "V", "IV": "J", "V": "Z"}
+TURNOVER = {
+    "I": "Q",
+    "II": "E",
+    "III": "V",
+    "IV": "J",
+    "V": "Z",
+    "VI": "ZM",
+    "VII": "ZM",
+    "VIII": "ZM",
+}
 REFLECTION = {
     "B": "YRUHQSLDPXNGOKMIEBFZCWVJAT",
     "C": "FVPJIAOYEDRZXWGCTKUQSBNMHL",
@@ -45,7 +57,7 @@ def advance(order: tuple[str, ...], windows: list[str]) -> None:
     moving = {len(order) - 1}
     # Each engaged pawl moves both wheels alongside it, simultaneously.
     for index in (len(order) - 1, len(order) - 2):
-        if windows[index] == TURNOVER[order[index]]:
+        if windows[index] in TURNOVER[order[index]]:
             moving.update((index, index - 1))
     for index in moving:
         windows[index] = ascii_uppercase[
