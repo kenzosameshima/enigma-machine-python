@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.2.0
+
+- Add a daily key sheet for M4 as interactive option `4`.
+- The CLI reads and writes redirected text as UTF-8 on every platform. On Windows
+  it used the system code page, so characters outside it caused an error. Input
+  files saved in an older Windows encoding must be converted to UTF-8 if they
+  contain non-ASCII characters. A leading byte order mark is ignored.
+- The CLI stops without a traceback when a program such as `head` closes its
+  output early.
+- Add `--explain`, which shows how the rotors step and the path of each letter,
+  and `EnigmaMachine.signal_path()`, which returns that path.
+- Add `--group`, which prints the result in blocks of five characters.
+- The interactive menu exits with status 1 when its input ends early and 130 after
+  Ctrl+C. Both used to exit with status 0.
+
 ## 3.1.0
 
 - Add command-line arguments for one-shot, scriptable use, such as

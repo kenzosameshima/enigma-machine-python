@@ -1,6 +1,6 @@
 """Fail-fast and bounded-input behavior at the public interfaces."""
 
-from itertools import repeat
+from itertools import count, repeat
 from typing import Any
 
 import pytest
@@ -31,6 +31,26 @@ def test_config_rejects_endless_iterables(fields: dict[str, Any]) -> None:
         EnigmaConfig(**fields)
 
 
+@pytest.mark.parametrize(
+    ("field", "item", "limit"),
+    [("rotor_order", "I", 4), ("ring_settings", 1, 4), ("plugboard_pairs", "AB", 10)],
+)
+def test_config_reads_one_item_past_the_limit(
+    field: str, item: object, limit: int
+) -> None:
+    counter = count()
+    fields: dict[str, Any] = {field: (item for _ in counter)}
+    with pytest.raises(ValueError, match=r"."):
+        EnigmaConfig(**fields)
+    assert next(counter) == limit + 1
+
+
+def test_config_does_not_drop_the_third_item_of_a_plugboard_pair() -> None:
+    pairs: Any = (("A", "B", "C"),)
+    with pytest.raises(ValueError, match="exactly two letters"):
+        EnigmaConfig(plugboard_pairs=pairs)
+
+
 @pytest.mark.parametrize("pairs", [{"AB": "CD"}, "AB", b"AB"])
 @pytest.mark.parametrize(
     "build", [Plugboard, lambda pairs: EnigmaConfig(plugboard_pairs=pairs)]
@@ -58,7 +78,7 @@ def test_rotor_spec_rejects_malformed_tables(wiring: Any, notch: Any) -> None:
         RotorSpec("X", wiring, notch)
 
 
-@pytest.mark.parametrize("value", [-1, 26, True, 1.0])
+@pytest.mark.parametrize("value", [-1, 26, 27, True, 1.0])
 @pytest.mark.parametrize("field", ["ring", "position"])
 def test_rotor_state_rejects_out_of_range(field: str, value: Any) -> None:
     with pytest.raises(ValueError, match=field):

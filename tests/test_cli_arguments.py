@@ -1,6 +1,8 @@
 """One-shot command-line use: result on stdout, errors on stderr with status 2."""
 
 import io
+import os
+import subprocess
 import sys
 
 import pytest
@@ -78,6 +80,62 @@ def test_defaults_match_the_interactive_modes(
     assert capsys.readouterr().out == default
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("HELLO WORLD", "ILBDA AMTAZ"),
+        ("HEL LOWO\nRLD AA", "ILBDA AMTAZ KS"),
+        ("", ""),
+    ],
+)
+def test_group_prints_blocks_of_five(
+    text: str, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main([text, "--key", "AAA", "--group"]) == 0
+    assert capsys.readouterr().out == expected + "\n"
+
+
+def test_grouped_output_decrypts_to_the_same_letters(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["ATTACK AT DAWN 0600", "--key", "KQF", "--group"]) == 0
+    ciphertext = capsys.readouterr().out.rstrip("\n")
+    assert cli.main([ciphertext, "--key", "KQF", "--group"]) == 0
+    assert capsys.readouterr().out == "ATTAC KATDA WN060 0\n"
+
+
+def test_explain_shows_stepping_and_the_path_of_each_letter(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # ADU is the classic double-step: the middle rotor moves twice in a row.
+    arguments = ["a-aa", "--key", "ADU", "--plugboard", "AZ", "--explain"]
+    assert cli.main([*arguments, "--group"]) == 0
+    explanation, _, result = capsys.readouterr().out.rpartition("\n\n")
+    header, *rows = [line.split() for line in explanation.splitlines()]
+    assert header == (
+        "Window In Plug III II I B I II III Plug".split()  # noqa: SIM905
+    )
+    assert [row[:5] for row in rows] == [
+        ["ADU", ">", "ADV", "A", "Z"],
+        ["ADV", ">", "AEW", "A", "Z"],
+        ["AEW", ">", "BFX", "A", "Z"],
+    ]
+    assert cli.main([*arguments[:-1], "--group"]) == 0
+    plain = capsys.readouterr().out
+    assert result == f"Result: {plain}"
+    letters = plain.strip().replace("-", "")
+    assert "".join(row[-1] for row in rows) == letters
+
+
+def test_explain_without_letters_has_no_rows(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["123", "--mode", "m4", "--key", "AAAA", "--explain"]) == 0
+    header, *rest = capsys.readouterr().out.splitlines()
+    assert header.split()[2:7] == ["Plug", "III", "II", "I", "BETA"]
+    assert rest == ["", "Result: 123"]
+
+
 def test_arguments_come_from_the_command_line_by_default(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -142,3 +200,53 @@ def test_interrupt_while_reading_input_has_no_traceback(
 
     monkeypatch.setattr(sys, "stdin", Interrupted())
     assert cli.main(["--key", "AAA"]) == 130
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin"),
+    [
+        (["AAAAA \u65e5\u672c", "--key", "AAA"], ""),
+        (["--key", "AAA"], "AAAAA \u65e5\u672c"),
+        # Some Windows programs start UTF-8 files with a byte order mark.
+        (["--key", "AAA"], "\ufeffAAAAA \u65e5\u672c"),
+    ],
+)
+def test_redirected_streams_use_utf8_on_any_code_page(
+    arguments: list[str], stdin: str
+) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "enigma.cli", *arguments],
+        input=stdin.encode(),
+        capture_output=True,
+        env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"},
+        check=False,
+    )
+    assert result.stderr == b""
+    assert result.stdout.decode().rstrip("\r\n") == "BDZGO \u65e5\u672c"
+
+
+def test_closed_output_pipe_has_no_traceback() -> None:
+    # Far more output than a pipe buffers, as in `enigma-machine ... | head -1`.
+    arguments = ["A" * 5000, "--key", "AAA", "--explain"]
+    with subprocess.Popen(
+        [sys.executable, "-m", "enigma.cli", *arguments],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
+        assert process.stdout is not None
+        assert process.stderr is not None
+        assert process.stdout.readline().startswith(b"Window")
+        process.stdout.close()
+        assert process.stderr.read() == b""
+    assert process.returncode == 1
+
+
+def test_undecodable_input_is_a_usage_error() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "enigma.cli", "--key", "AAA"],
+        input=b"caf\xe9",
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode, result.stdout) == (2, b"")
+    assert b"Traceback" not in result.stderr

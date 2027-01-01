@@ -7,6 +7,7 @@ from collections.abc import Callable
 from functools import partial
 
 import pytest
+from reference_enigma import reference_process
 
 from enigma import cli
 from enigma.modes import MachineModeName, ReflectorName
@@ -73,13 +74,13 @@ def test_main_invalid_choice_exits(
     assert len(prompts) == 1
 
 
-@pytest.mark.parametrize("mode", ["0", "1", "2", "3"])
+@pytest.mark.parametrize("mode", ["0", "1", "2", "3", "4"])
 def test_main_configuration_error_exits_without_reprompt(
     mode: str,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    answers = [mode, "I II"] if mode == "0" else [mode, "hello", "AAA", "I II"]
+    answers = [mode, "I II"] if mode in "04" else [mode, "hello", "AAA", "I II"]
     prompts = feed(monkeypatch, answers)
     cli.main()
     assert capsys.readouterr().out.endswith(
@@ -147,13 +148,17 @@ def test_invalid_prompt_branch(
     ("command", "answers", "expected"),
     [
         (
-            partial(cli.run_three_rotor, MachineModeName.WEHRMACHT, ReflectorName.B),
+            partial(cli.run_message, MachineModeName.WEHRMACHT),
             ["", "AAA", "", "", "", ""],
             "Encrypted:  \nDecrypted:  ",
         ),
-        (cli.run_m4, ["", "AAAA", "", "", "", "", ""], "Encrypted:  \nDecrypted:  "),
         (
-            cli.run_daily_key_sheet,
+            partial(cli.run_message, MachineModeName.M4),
+            ["", "AAAA", "", "", "", "", ""],
+            "Encrypted:  \nDecrypted:  ",
+        ),
+        (
+            partial(cli.run_daily_key_sheet, MachineModeName.WEHRMACHT),
             ["", "", "", "", "AAA", "BDZ", ""],
             "No message entered.",
         ),
@@ -221,16 +226,18 @@ def message_answers(mode: str, message: str) -> list[str]:
     """Menu choice through the last prompt of mode, using default settings."""
     if mode == "0":
         return [mode, "", "", "", "", "AAA", "BDZ", message]
+    if mode == "4":
+        return [mode, "", "", "", "", "", "AAAA", "AAAA", message]
     m4 = mode == "3"
     return [mode, message, "AAAA" if m4 else "AAA", *([""] * (5 if m4 else 4))]
 
 
-@pytest.mark.parametrize("mode", ["0", "1", "2", "3"])
+@pytest.mark.parametrize("mode", ["0", "1", "2", "3", "4"])
 def test_main_rejects_long_message_as_soon_as_entered(
     mode: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     answers = message_answers(mode, "A" * 129)
-    if mode != "0":
+    if mode not in "04":
         answers = answers[:2]
     prompts = feed(monkeypatch, answers)
     cli.main()
@@ -243,7 +250,7 @@ def test_main_rejects_long_message_as_soon_as_entered(
     assert len(prompts) == len(answers)
 
 
-@pytest.mark.parametrize("mode", ["0", "1", "2", "3"])
+@pytest.mark.parametrize("mode", ["0", "1", "2", "3", "4"])
 def test_main_accepts_message_of_exactly_128(
     mode: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -254,13 +261,14 @@ def test_main_accepts_message_of_exactly_128(
     assert decrypted.replace(" ", "") == "A" * 128
 
 
-@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
+@pytest.mark.parametrize(("error", "status"), [(EOFError, 1), (KeyboardInterrupt, 130)])
 @pytest.mark.parametrize(
     "answers", [[], ["0"], ["1"], ["3", "hello"], ["0", "", "", "", "", "AAA", "BDZ"]]
 )
-def test_main_end_of_input_or_interrupt_exits_cleanly(
+def test_main_end_of_input_or_interrupt_fails_without_traceback(
     answers: list[str],
     error: type[BaseException],
+    status: int,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -272,12 +280,13 @@ def test_main_end_of_input_or_interrupt_exits_cleanly(
         raise error
 
     monkeypatch.setattr(builtins, "input", answer)
-    cli.main()
+    assert cli.main() == status
     assert capsys.readouterr().out.endswith("\nInput ended.\n")
 
 
 @pytest.mark.parametrize(
-    ("mode", "accepted"), [("0", False), ("1", False), ("2", True), ("3", True)]
+    ("mode", "accepted"),
+    [("0", False), ("1", False), ("2", True), ("3", True), ("4", True)],
 )
 def test_main_offers_naval_rotors_only_in_naval_modes(
     mode: str,
@@ -286,7 +295,7 @@ def test_main_offers_naval_rotors_only_in_naval_modes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     answers = message_answers(mode, "hello")
-    answers[1 if mode == "0" else 3] = "VI VII VIII"
+    answers[1 if mode in "04" else 3] = "VI VII VIII"
     feed(monkeypatch, answers)
     cli.main()
     output = capsys.readouterr().out
@@ -309,3 +318,32 @@ def test_main_warns_that_input_is_visible_and_not_protected(
     feed(monkeypatch, ["9"])
     cli.main()
     assert "do not enter real secrets" in capsys.readouterr().out
+
+
+def test_m4_daily_key_sheet_matches_the_reference_machine(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The reference lists the Greek rotor first; the CLI lists it last.
+    encrypted_key = reference_process(
+        "ZKQF",
+        order=("GAMMA", "V", "III", "II"),
+        windows="DABC",
+        rings=(26, 7, 2, 13),
+        reflector="C_THIN",
+        pairs=(("A", "Z"), ("B", "Y")),
+    )
+    answers = ["4", "V III II", "7 2 13 26", "GAMMA", "C_THIN", "AZ BY"]
+    answers += ["ABCD", encrypted_key, "HELLO WORLD"]
+    prompts = feed(monkeypatch, answers)
+    assert cli.main() == 0
+    assert capsys.readouterr().out.endswith(
+        "Rotor order: V III II\n"
+        "Ring settings: 7 2 13 26\n"
+        "Greek rotor: GAMMA\n"
+        "Reflector: C_THIN\n"
+        "Message key decrypted: ZKQF\n"
+        "Plaintext:  HELLO WORLD\n"
+        "Ciphertext: KLTXE LRMDX\n"
+        "Decrypted: HELLO WORLD\n"
+    )
+    assert len(prompts) == len(answers)

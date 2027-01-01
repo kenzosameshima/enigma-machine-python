@@ -126,20 +126,38 @@ class EnigmaMachine:
     def encode_signal(self, char: str) -> str:
         """Encode one alphabetic character without stepping rotors."""
 
+        return self.plugboard.swap(index_to_letter(self._trace(char)[-1]))
+
+    def signal_path(self, char: str) -> list[str]:
+        """Return the letter at every stage of encode_signal, without stepping.
+
+        The stages are the input, the plugboard, the rotors right to left, the
+        reflector, the rotors left to right, and the plugboard again.
+        """
+
+        path = [index_to_letter(index) for index in self._trace(char)]
+        return [char, *path, self.plugboard.swap(path[-1])]
+
+    def _trace(self, char: str) -> list[int]:
+        """Return the contact after the plugboard, each rotor and the reflector."""
+
         if not isinstance(char, str) or not is_base_letter(char):
             raise ValueError("Character must be a single letter A-Z")
-        char = self.plugboard.swap(char)
-        index = letter_to_index(char)
+        index = letter_to_index(self.plugboard.swap(char))
+        trace = [index]
 
         for rotor in reversed(self.rotors):
             index = rotor.encode_forward(index)
+            trace.append(index)
 
         index = self._reflect(index)
+        trace.append(index)
 
         for rotor in self.rotors:
             index = rotor.encode_backward(index)
+            trace.append(index)
 
-        return self.plugboard.swap(index_to_letter(index))
+        return trace
 
     def window(self) -> str:
         """Return the current rotor window display, Greek rotor last (matches key())."""

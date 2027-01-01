@@ -3,9 +3,9 @@
 from itertools import permutations
 
 import pytest
-from reference_enigma import TURNOVER, reference_process
+from reference_enigma import REFLECTION, TURNOVER, contacts, reference_process
 
-from enigma import enigma_process
+from enigma import EnigmaConfig, EnigmaMachine, MachineModeName, enigma_process
 
 
 @pytest.mark.parametrize("order", list(permutations(("I", "II", "III", "IV", "V"), 3)))
@@ -197,3 +197,33 @@ def test_three_rotor_differential_nondefault_ring_double_step(
         )
         == expected
     )
+
+
+def test_signal_path_matches_independent_contacts_at_every_stage() -> None:
+    machine = EnigmaMachine.from_config(
+        EnigmaConfig(
+            mode=MachineModeName.M4,
+            rotor_order=("V", "III", "II"),
+            ring_settings=(7, 2, 13, 26),
+            key="ZKQF",
+            greek_rotor_name="GAMMA",
+            reflector_name="C_THIN",
+            plugboard_pairs=("AZ", "BY"),
+        )
+    )
+    # Physical order, Greek rotor first.
+    stack = (("GAMMA", "F", 26), ("V", "Z", 7), ("III", "K", 2), ("II", "Q", 13))
+    maps = [contacts(*rotor) for rotor in stack]
+    plugs = {"A": "Z", "Z": "A", "B": "Y", "Y": "B"}
+    for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        expected = [char, plugs.get(char, char)]
+        for mapping in reversed(maps):
+            expected.append(mapping[expected[-1]])
+        expected.append(
+            REFLECTION["C_THIN"]["ABCDEFGHIJKLMNOPQRSTUVWXYZ".index(expected[-1])]
+        )
+        for mapping in maps:
+            expected.append({b: a for a, b in mapping.items()}[expected[-1]])
+        expected.append(plugs.get(expected[-1], expected[-1]))
+        assert machine.signal_path(char) == expected
+    assert machine.window() == "ZKQ F"

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import io
+import os
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 
@@ -12,6 +15,7 @@ from .alphabet import (
     DEFAULT_ROTORS,
     ENIGMA_I_ROTORS,
     ascii_upper,
+    is_base_letter,
     validate_moving_rotor_names,
 )
 from .config import EnigmaConfig, validate_ring_settings
@@ -131,103 +135,110 @@ def round_trip(config: EnigmaConfig, text: str) -> str:
     )
 
 
-def run_three_rotor(mode: MachineModeName, default_reflector: ReflectorName) -> str:
-    """Run a Wehrmacht/Naval three-rotor message."""
+def prompt_settings(mode: MachineModeName) -> EnigmaConfig:
+    """Ask for everything but the key, which stays at the default AAA or AAAA."""
 
-    text = read_message("\nEnter message (max 128 chars): ")
-    key = input("Enter starting positions (e.g. ABC): ")
-    rotor_order = prompt_rotor_order(MODE_SPECS[mode].moving_rotors)
-    ring_settings = prompt_ring_settings(3)
-    reflector_name = prompt_reflector(
-        f"Reflector (B/C, default {default_reflector.value}): ",
-        default_reflector,
-        MODE_SPECS[mode].allowed_reflectors,
-    )
-    config = EnigmaConfig(
-        key=key,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        reflector_name=reflector_name,
-        plugboard_pairs=prompt_plugboard(),
+    spec = MODE_SPECS[mode]
+    default_reflector = DEFAULT_REFLECTORS[mode]
+    reflectors = "/".join(sorted(spec.allowed_reflectors))
+    label = "Thin reflector" if spec.requires_greek else "Reflector"
+    # Keyword arguments are evaluated in order, which is the order of the prompts.
+    return EnigmaConfig(
         mode=mode,
+        key="A" * spec.rotor_count,
+        rotor_order=prompt_rotor_order(spec.moving_rotors),
+        ring_settings=prompt_ring_settings(spec.rotor_count),
+        greek_rotor_name=prompt_greek_rotor()
+        if spec.requires_greek
+        else GreekRotorName.BETA.value,
+        reflector_name=prompt_reflector(
+            f"{label} ({reflectors}, default {default_reflector.value}): ",
+            default_reflector,
+            spec.allowed_reflectors,
+        ),
+        plugboard_pairs=prompt_plugboard(),
     )
-    return round_trip(config, text)
 
 
-def run_m4() -> str:
-    """Run a four-rotor M4 message."""
+def run_message(mode: MachineModeName) -> str:
+    """Encrypt one message and show that it decrypts."""
 
     text = read_message("\nEnter message (max 128 chars): ")
-    key = input("Enter starting positions (e.g. ABCD): ")
-    rotor_order = prompt_rotor_order(MODE_SPECS[MachineModeName.M4].moving_rotors)
-    ring_settings = prompt_ring_settings(4)
-    greek_rotor_name = prompt_greek_rotor()
-    reflector_name = prompt_reflector(
-        "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
-        DEFAULT_REFLECTORS[MachineModeName.M4],
-        MODE_SPECS[MachineModeName.M4].allowed_reflectors,
-    )
-    config = EnigmaConfig(
-        key=key,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        greek_rotor_name=greek_rotor_name,
-        reflector_name=reflector_name,
-        plugboard_pairs=prompt_plugboard(),
-        mode=MachineModeName.M4,
-    )
-    return round_trip(config, text)
+    example = "ABCD"[: MODE_SPECS[mode].rotor_count]
+    key = input(f"Enter starting positions (e.g. {example}): ")
+    return round_trip(replace(prompt_settings(mode), key=key), text)
 
 
-def run_daily_key_sheet() -> str:
+def run_daily_key_sheet(mode: MachineModeName) -> str:
     """Simulate a historical daily key sheet."""
+
+    spec = MODE_SPECS[mode]
+    count = spec.rotor_count
 
     print("\n=== DAILY KEY SHEET MODE ===")
     print("Simulate a historical Enigma daily key setup.")
     print("\n--- Daily Settings (fixed for all messages that day) ---")
-
-    rotor_order = prompt_rotor_order()
-    ring_settings = prompt_ring_settings(3)
-    reflector_name = prompt_reflector(
-        "Reflector (B/C, default B): ",
-        ReflectorName.B,
-        MODE_SPECS[MachineModeName.WEHRMACHT].allowed_reflectors,
-    )
-    plug_pairs = prompt_plugboard()
+    daily = prompt_settings(mode)
 
     print("\n--- Per-Message Settings (ground setting) ---")
-    ground_setting = input("Enter ground setting (3 letters, e.g. AAA): ")
+    ground_setting = input(
+        f"Enter ground setting ({count} letters, e.g. {'A' * count}): "
+    )
 
     print("\n--- Operator Choice (message key, encrypted) ---")
-    message_key_encrypted = input("Enter encrypted message key (3 letters, e.g. QWE): ")
-
-    config = EnigmaConfig(
-        key=ground_setting,
-        mode=MachineModeName.WEHRMACHT,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        reflector_name=reflector_name,
-        plugboard_pairs=plug_pairs,
+    message_key_encrypted = input(
+        f"Enter encrypted message key ({count} letters, e.g. {'QWER'[:count]}): "
     )
-    _, message_key = process_config(config, message_key_encrypted)
+    _, message_key = process_config(
+        replace(daily, key=ground_setting), message_key_encrypted
+    )
 
     text = read_message("\nEnter message to encrypt: ")
     if not text:
         return "No message entered."
 
-    config = replace(config, key=message_key)
+    config = replace(daily, key=message_key)
     _, encrypted = process_config(config, text)
     _, decrypted = process_config(config, encrypted)
 
+    greek_line = (
+        f"Greek rotor: {daily.greek_rotor_name}\n" if spec.requires_greek else ""
+    )
     return (
-        f"Rotor order: {' '.join(rotor_order)}\n"
-        f"Ring settings: {' '.join(str(item) for item in ring_settings)}\n"
-        f"Reflector: {reflector_name}\n"
+        f"Rotor order: {' '.join(daily.rotor_order)}\n"
+        f"Ring settings: {' '.join(str(item) for item in daily.ring_settings)}\n"
+        f"{greek_line}"
+        f"Reflector: {daily.reflector_name}\n"
         f"Message key decrypted: {message_key}\n"
         f"Plaintext:  {text}\n"
         f"Ciphertext: {encrypted}\n"
         f"Decrypted: {decrypted}"
     )
+
+
+def group_in_fives(text: str) -> str:
+    """Replace the original spacing with blocks of five characters."""
+
+    joined = "".join(text.split())
+    return " ".join(joined[i : i + 5] for i in range(0, len(joined), 5))
+
+
+def explain(config: EnigmaConfig, text: str) -> Iterator[str]:
+    """Yield a table of the rotor stepping and signal path of each letter."""
+
+    machine = EnigmaMachine.from_config(config)
+    names = [rotor.name for rotor in machine.rotors]
+    stages = ["In", "Plug", *reversed(names), machine.reflector_name, *names, "Plug"]
+    window_width = len(f"{machine.window()} > {machine.window()}")
+
+    yield "  ".join(["Window".ljust(window_width), *stages])
+    for char in ascii_upper(text):
+        if is_base_letter(char):
+            before = machine.window()
+            machine.step_rotors()
+            path = zip(machine.signal_path(char), stages, strict=True)
+            cells = [letter.ljust(len(stage)) for letter, stage in path]
+            yield "  ".join([f"{before} > {machine.window()}", *cells]).rstrip()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -270,6 +281,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="m4 only: BETA or GAMMA (default: %(default)s)",
     )
     parser.add_argument("--plugboard", default="", help='letter pairs, e.g. "AB CD"')
+    parser.add_argument(
+        "--group",
+        action="store_true",
+        help="print blocks of five characters, dropping the original spacing",
+    )
+    parser.add_argument(
+        "--explain",
+        action="store_true",
+        help="first show how the rotors step and the letter after each part",
+    )
     return parser
 
 
@@ -298,7 +319,14 @@ def run_arguments(arguments: Sequence[str]) -> int:
             # Bounded read: room for the longest valid text, its final newline
             # and one more character that makes oversized input fail.
             text = sys.stdin.read(MAX_TEXT_LENGTH + 2).removesuffix("\n")
-        print(process_config(config, text)[1])
+        result = process_config(config, text)[1]
+        if options.group:
+            result = group_in_fives(result)
+        if options.explain:
+            for line in explain(config, text):
+                print(line)
+            result = f"\nResult: {result}"
+        print(result)
     except ValueError as exc:
         parser.error(str(exc))
     except KeyboardInterrupt:
@@ -306,11 +334,35 @@ def run_arguments(arguments: Sequence[str]) -> int:
     return 0
 
 
+def use_utf8_when_redirected() -> None:
+    """Read and write files and pipes as UTF-8 instead of the Windows code page.
+
+    Both directions change together, so text piped through stays intact.
+    Consoles already handle Unicode and are left alone. "utf-8-sig" skips the
+    byte order mark that some Windows programs write at the start of a file.
+    """
+
+    for stream, encoding in ((sys.stdin, "utf-8-sig"), (sys.stdout, "utf-8")):
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding=encoding)
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run once from arguments, or interactively without any."""
 
+    use_utf8_when_redirected()
     arguments = sys.argv[1:] if arguments is None else arguments
-    return run_arguments(arguments) if arguments else run_interactive()
+    try:
+        status = run_arguments(arguments) if arguments else run_interactive()
+        sys.stdout.flush()
+    except OSError as exc:
+        # The reader, such as `head`, closed the pipe. Windows may report EINVAL.
+        if exc.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
+        # Python flushes standard output again on exit; give it somewhere to go.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    return status
 
 
 def run_interactive() -> int:
@@ -325,20 +377,14 @@ def run_interactive() -> int:
     print("1 - Wehrmacht / 3-rotor")
     print("2 - Naval / 3-rotor")
     print("3 - M4 (4th thin rotor + thin reflector)")
+    print("4 - Daily Key Sheet for M4")
 
     commands: dict[str, Callable[[], str]] = {
-        "0": run_daily_key_sheet,
-        "1": partial(
-            run_three_rotor,
-            MachineModeName.WEHRMACHT,
-            DEFAULT_REFLECTORS[MachineModeName.WEHRMACHT],
-        ),
-        "2": partial(
-            run_three_rotor,
-            MachineModeName.NAVAL,
-            DEFAULT_REFLECTORS[MachineModeName.NAVAL],
-        ),
-        "3": run_m4,
+        "0": partial(run_daily_key_sheet, MachineModeName.WEHRMACHT),
+        "1": partial(run_message, MachineModeName.WEHRMACHT),
+        "2": partial(run_message, MachineModeName.NAVAL),
+        "3": partial(run_message, MachineModeName.M4),
+        "4": partial(run_daily_key_sheet, MachineModeName.M4),
     }
 
     try:
@@ -351,8 +397,12 @@ def run_interactive() -> int:
     except ValueError as exc:
         print(f"Configuration error: {exc}")
         return 1
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         print("\nInput ended.")
+        return 1
+    except KeyboardInterrupt:
+        print("\nInput ended.")
+        return 130
     return 0
 
 
