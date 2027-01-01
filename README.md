@@ -17,12 +17,14 @@ configuration -> construction -> machine execution -> interface
 Use Python 3.10 or newer.
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/kenzosameshima/enigma-machine-python.git
 cd enigma-machine-python
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -e .
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python -m pip install -e .
 ```
+
+Where `python` is missing or is Python 2, create the environment with `python3`.
 
 The package has no third-party runtime dependencies and ships type information.
 
@@ -39,18 +41,36 @@ Any argument selects one-shot mode, which prints only the result:
 enigma-machine "HELLO WORLD" --key ABC
 enigma-machine "HELLO WORLD" --mode naval --key KQF --rotors "V III II" \
     --rings "2 13 26" --reflector B --plugboard "AZ BY"
-enigma-machine --key ABC < message.txt
+enigma-machine --key ABC --group < message.txt
 ```
 
 Only `--key` is required. To decrypt, run the same settings on the ciphertext.
 The reflector defaults to `B` for `wehrmacht`, `C` for `naval` and `B_THIN` for
 `m4`. Messages can have up to 1,000,000 characters. Invalid settings print an
-error to standard error and exit with status 2. See `enigma-machine --help` for
+error to standard error and exit with status 2. `--group` prints blocks of five
+characters, as operators wrote them, and drops the original spacing. See `enigma-machine --help` for
 every option.
+
+Redirected input and output are always UTF-8, including on Windows.
+
+`--explain` first prints how the rotors step and the letter after each part of
+the signal path. This one starts just before a double step, so the middle rotor
+moves twice in a row:
+
+```text
+$ enigma-machine AAA --key ADU --plugboard AZ --explain
+Window     In  Plug  III  II  I  B  I  II  III  Plug
+ADU > ADV  A   Z     P    W   B  R  X  X   C    C
+ADV > AEW  A   Z     Q    L   T  Z  J  P   J    J
+AEW > BFX  A   Z     X    Y   I  P  G  F   J    J
+
+Result: CJJ
+```
 
 ### Interactive
 
-Without arguments, the command starts a menu:
+Without arguments, the command starts a menu. It exits with status 1 after an
+invalid choice or setting, or if the input ends early, and 130 after Ctrl+C.
 
 Example session:
 
@@ -61,6 +81,7 @@ Simulation only: keys and messages are shown on screen; do not enter real secret
 1 - Wehrmacht / 3-rotor
 2 - Naval / 3-rotor
 3 - M4 (4th thin rotor + thin reflector)
+4 - Daily Key Sheet for M4
 
 Select mode: 1
 Enter message (max 128 chars): HELLO WORLD
@@ -74,14 +95,14 @@ Plugboard pairs (e.g. AB CD EF), blank for none: AB CD
 
 ### Daily Key Sheet Mode
 
-Option `0` simulates the historical two-stage daily key procedure instead of
-encrypting a message directly:
+Options `0` (Wehrmacht) and `4` (M4) simulate the historical two-stage daily key
+procedure instead of encrypting a message directly:
 
 1. **Daily settings** (shared by every message sent that day): rotor order,
-   ring settings, reflector, and plugboard pairs.
-2. **Ground setting**: a 3-letter starting position. The sending operator sets
+   ring settings, reflector, and plugboard pairs, plus the Greek rotor for M4.
+2. **Ground setting**: a starting position of 3 letters, or 4 for M4. The sending operator sets
    the rotors here before enciphering their chosen message key.
-3. **Encrypted message key**: a 3-letter value the sending operator transmits
+3. **Encrypted message key**: a value of the same length that the operator transmits
    ahead of the message. Starting from the ground setting, decrypting it
    recovers the plaintext message key.
 4. The recovered message key becomes the starting position for the message
@@ -91,6 +112,9 @@ encrypting a message directly:
 
 The command reports the daily settings, the decrypted message key, and the
 plaintext/ciphertext/decrypted message, in that order.
+
+For M4, this applies the same two stages with four letters, Greek rotor last. It
+does not model the naval indicator books and bigram tables.
 
 ## Programmatic Usage
 
@@ -171,7 +195,8 @@ Greek rotors, and invalid plugboard pairs. `EnigmaConfig` validates every field
 in `__post_init__`, on every construction path.
 
 `EnigmaMachine.from_config()` returns a fresh machine built from an
-already-validated `EnigmaConfig`. Construction — through `from_config` or by
+already-validated `EnigmaConfig`. `machine.signal_path("A")` returns the letter
+at every stage for the current rotor positions, without stepping. Construction — through `from_config` or by
 calling `EnigmaMachine()` directly — always defensively clones the rotors
 passed in, so separate machines never share stepping state, even when built
 from the same `Rotor` objects. Call `machine.reset()` to rewind a machine to
@@ -361,7 +386,6 @@ benchmarks and releases.
 ## Roadmap
 
 - Add more historical known-answer vectors.
-- Add richer examples for M4 key-sheet workflows.
 - Expand type coverage where it improves readability.
 - Keep the public API stable while tightening validation around invalid input.
 - Preserve the small, explicit architecture for educational use.
