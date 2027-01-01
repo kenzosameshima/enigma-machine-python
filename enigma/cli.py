@@ -1,8 +1,10 @@
-"""Interactive command-line interface for the Enigma machine."""
+"""Command-line interface for the Enigma machine, interactive or one-shot."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+import argparse
+import sys
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from functools import partial
 
@@ -13,7 +15,7 @@ from .alphabet import (
     validate_moving_rotor_names,
 )
 from .config import EnigmaConfig, validate_ring_settings
-from .machine import EnigmaMachine
+from .machine import MAX_TEXT_LENGTH, EnigmaMachine
 from .modes import (
     GREEK_ROTORS,
     MODE_SPECS,
@@ -24,6 +26,25 @@ from .modes import (
 from .plugboard import normalize_pairs
 
 MAX_MESSAGE_LENGTH = 128
+DEFAULT_REFLECTORS = {
+    MachineModeName.WEHRMACHT: ReflectorName.B,
+    MachineModeName.NAVAL: ReflectorName.C,
+    MachineModeName.M4: ReflectorName.B_THIN,
+}
+
+
+def split_list(raw: str) -> tuple[str, ...]:
+    """Split a setting whose items are separated by spaces or commas."""
+
+    return tuple(raw.replace(",", " ").split())
+
+
+def parse_rings(parts: Sequence[str]) -> tuple[int, ...]:
+    try:
+        values = tuple(int(part) for part in parts)
+    except ValueError:
+        raise ValueError("Ring settings must be numeric") from None
+    return validate_ring_settings(values)
 
 
 def prompt_rotor_order(
@@ -33,7 +54,7 @@ def prompt_rotor_order(
     raw = ascii_upper(
         input("Enter rotor order left-to-right (e.g. I II III): ").strip()
     )
-    parts = tuple(part for part in raw.replace(",", " ").split() if part)
+    parts = split_list(raw)
 
     if not parts:
         print("Using default rotor order I II III.")
@@ -52,21 +73,15 @@ def prompt_ring_settings(count: int) -> tuple[int, ...]:
         print(f"Using default ring settings: {example}.")
         return default
 
-    parts = tuple(part for part in raw.replace(",", " ").split() if part)
+    parts = split_list(raw)
     if len(parts) != count:
         raise ValueError(f"Expected {count} ring settings")
-
-    try:
-        values = tuple(int(part) for part in parts)
-    except ValueError:
-        raise ValueError("Ring settings must be numeric") from None
-
-    return validate_ring_settings(values)
+    return parse_rings(parts)
 
 
 def prompt_plugboard() -> tuple[tuple[str, str], ...]:
     raw = input("Plugboard pairs (e.g. AB CD EF), blank for none: ")
-    return normalize_pairs(raw.replace(",", " ").split())
+    return normalize_pairs(split_list(raw))
 
 
 def prompt_reflector(
@@ -149,7 +164,7 @@ def run_m4() -> str:
     greek_rotor_name = prompt_greek_rotor()
     reflector_name = prompt_reflector(
         "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
-        ReflectorName.B_THIN,
+        DEFAULT_REFLECTORS[MachineModeName.M4],
         MODE_SPECS[MachineModeName.M4].allowed_reflectors,
     )
     config = EnigmaConfig(
@@ -215,7 +230,90 @@ def run_daily_key_sheet() -> str:
     )
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="enigma-machine",
+        description="Encrypt or decrypt text on a simulated Enigma machine. "
+        "Without arguments, start the interactive menu.",
+        epilog="Simulation only: do not use it to protect real secrets.",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "text", nargs="?", help="message; read from standard input when omitted"
+    )
+    parser.add_argument(
+        "--key", required=True, help="starting positions, e.g. ABC (four letters in m4)"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=[mode.value for mode in MachineModeName],
+        default=MachineModeName.WEHRMACHT.value,
+        help="machine model (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--rotors",
+        default=" ".join(DEFAULT_ROTORS),
+        help='moving rotors, left to right (default: "%(default)s")',
+    )
+    parser.add_argument(
+        "--rings", help='ring settings 1-26, e.g. "1 14 26" (default: all 1)'
+    )
+    parser.add_argument(
+        "--reflector",
+        help="B or C; B_THIN or C_THIN in m4 (default: "
+        + ", ".join(f"{r.value} for {m.value}" for m, r in DEFAULT_REFLECTORS.items())
+        + ")",
+    )
+    parser.add_argument(
+        "--greek",
+        default=GreekRotorName.BETA.value,
+        help="m4 only: BETA or GAMMA (default: %(default)s)",
+    )
+    parser.add_argument("--plugboard", default="", help='letter pairs, e.g. "AB CD"')
+    return parser
+
+
+def run_arguments(arguments: Sequence[str]) -> int:
+    """Process one message described entirely by command-line arguments."""
+
+    parser = build_parser()
+    options = parser.parse_args(arguments)
+    mode = MachineModeName(options.mode)
+    try:
+        config = EnigmaConfig(
+            mode=mode,
+            key=options.key,
+            rotor_order=split_list(options.rotors),
+            ring_settings=(1,) * MODE_SPECS[mode].rotor_count
+            if options.rings is None
+            else parse_rings(split_list(options.rings)),
+            reflector_name=DEFAULT_REFLECTORS[mode].value
+            if options.reflector is None
+            else options.reflector,
+            greek_rotor_name=options.greek,
+            plugboard_pairs=split_list(options.plugboard),
+        )
+        text = options.text
+        if text is None:
+            # Bounded read: room for the longest valid text, its final newline
+            # and one more character that makes oversized input fail.
+            text = sys.stdin.read(MAX_TEXT_LENGTH + 2).removesuffix("\n")
+        print(process_config(config, text)[1])
+    except ValueError as exc:
+        parser.error(str(exc))
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Run once from arguments, or interactively without any."""
+
+    arguments = sys.argv[1:] if arguments is None else arguments
+    return run_arguments(arguments) if arguments else run_interactive()
+
+
+def run_interactive() -> int:
     """Run one interactive command and return the process exit status."""
 
     print("=== ENIGMA MACHINE SIMULATOR (A-Z) ===")
@@ -230,8 +328,16 @@ def main() -> int:
 
     commands: dict[str, Callable[[], str]] = {
         "0": run_daily_key_sheet,
-        "1": partial(run_three_rotor, MachineModeName.WEHRMACHT, ReflectorName.B),
-        "2": partial(run_three_rotor, MachineModeName.NAVAL, ReflectorName.C),
+        "1": partial(
+            run_three_rotor,
+            MachineModeName.WEHRMACHT,
+            DEFAULT_REFLECTORS[MachineModeName.WEHRMACHT],
+        ),
+        "2": partial(
+            run_three_rotor,
+            MachineModeName.NAVAL,
+            DEFAULT_REFLECTORS[MachineModeName.NAVAL],
+        ),
         "3": run_m4,
     }
 

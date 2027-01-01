@@ -28,17 +28,29 @@ The package has no third-party runtime dependencies and ships type information.
 
 ## CLI Usage
 
-Run the interactive CLI from the project root:
+Installing the package adds the `enigma-machine` command; from the project root,
+`python3 -m enigma.cli` does the same.
+
+### With arguments
+
+Any argument selects one-shot mode, which prints only the result:
 
 ```bash
-python3 -m enigma.cli
+enigma-machine "HELLO WORLD" --key ABC
+enigma-machine "HELLO WORLD" --mode naval --key KQF --rotors "V III II" \
+    --rings "2 13 26" --reflector B --plugboard "AZ BY"
+enigma-machine --key ABC < message.txt
 ```
 
-Or, once installed (`pip install -e .`), the console script:
+Only `--key` is required. To decrypt, run the same settings on the ciphertext.
+The reflector defaults to `B` for `wehrmacht`, `C` for `naval` and `B_THIN` for
+`m4`. Messages can have up to 1,000,000 characters. Invalid settings print an
+error to standard error and exit with status 2. See `enigma-machine --help` for
+every option.
 
-```bash
-enigma-machine
-```
+### Interactive
+
+Without arguments, the command starts a menu:
 
 Example session:
 
