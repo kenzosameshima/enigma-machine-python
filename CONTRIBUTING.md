@@ -84,46 +84,34 @@ The timeout is 30 seconds per mutant. Preserve each run for before/after compari
 Annotation-only and equivalent-in-domain mutants must be reported separately;
 never change an expected ciphertext to kill or accommodate a mutant.
 
-### Recorded results (2026-11-01)
-
-These figures predate 3.0.0 and have not been measured again since.
+### Recorded results (2027-01-01)
 
 | Snapshot | Mutants | Killed | Survived | Raw score |
 | --- | ---: | ---: | ---: | ---: |
 | Baseline `bc80ac6`, 79 tests | 500 | 408 | 92 | 81.60% |
-| Character fixes and stricter tests, before plugboard cleanup | 525 | 455 | 70 | 86.67% |
 | Before strict ASCII validation, 845 tests | 509 | 445 | 64 | 87.43% |
+| After 3.1.0, with `signal_path`, 1362 tests | 676 | 553 | 123 | 81.80% |
 
-All use Cosmic Ray 8.7.0's standard operators on the five core modules.
-The denominator changes because character validation adds mutation sites and
-removing redundant plugboard conditions removes sites. Counts are raw: no
-survivors are subtracted to inflate the score. The final run completed without
-incompetent mutants, worker errors or timeouts. All 22 originally actionable
-survivors were killed in the intermediate run; the final run additionally
-kills the incorrectly sized inverse-table mutant. The five redundant-length
-survivors disappeared with their production conditions.
+All use Cosmic Ray 8.7.0's standard operators. Counts are raw: no survivors are
+subtracted to inflate the score. The latest run had no incompetent mutants, worker
+errors or timeouts.
 
-The final 64 survivors comprise 55 changes solely to deferred annotations,
-eight accepted equivalents listed below, and one intentionally unpinned
-internal `validate_mode` keyword/positional signature. Annotation changes are
-not claimed equivalent under introspection; they are outside the runtime
-cipher-test target. All survivor diffs remain in the runner's `results.json`.
+The raw score is lower than in the previous row because the code has more `X | Y`
+type annotations, and each one adds mutants that no runtime test can kill. They are
+111 of the 123 survivors. Without them, 553 of 565 mutants (97.9%) are killed.
+
+The other 12 survivors are the internal keyword-only signature of `validate_mode`,
+which is deliberately not pinned, and these 11 accepted equivalents:
 
 | Accepted equivalent | Reason within the supported domain |
 | --- | --- |
-| Key length `!=` to `is not` | CPython shares integer counts 3 and 4. |
-| Construction `zip(strict=False)` | Validated sequences have matching lengths. |
-| Reset `zip(strict=False)` | Rotor/snapshot counts match absent external structural edits. |
-| Window rotor count `== 4` to `>= 4` | Supported construction has only 3 or 4 rotors. |
-| Mode moving-rotor count `!=` to `is not` | CPython shares integer count 3. |
-| Mode ring count `!=` to `is not` | CPython shares integer counts 3 and 4. |
-| Inverse-table initial value 0 to 1 | Valid permutations overwrite every entry. |
-| Inverse-table initial value 0 to -1 | Valid permutations overwrite every entry. |
-
-Coverage after strict ASCII validation is 99.49% (469/470 statements,
-116/118 branches). Remaining
-coverage gaps are the CLI module-entry invocation and the always-true
-right-rotor stepping decision. These are retained in the coverage denominator.
+| Key length, mode rotor count, mode ring count and unique rotor names: `!=` to `is not` (4) | CPython shares small integers. |
+| Unique rotor names: `!=` to `<` | A set is never longer than its source. |
+| `MOVING_ROTORS`: set union to symmetric difference | The two sets are disjoint. |
+| `_take`: `limit + 1` to `limit ^ 1` | Every limit in use (2, 4, 10) is even. |
+| `_take(pair, 2)` to `_take(pair, 3)` | Pairs with more than two items are still rejected. |
+| Construction and reset: `zip(strict=False)` (2) | Validated sequences have matching lengths. |
+| Window rotor count: `== 4` to `>= 4` | Supported construction has only 3 or 4 rotors. |
 
 ## Benchmark
 
