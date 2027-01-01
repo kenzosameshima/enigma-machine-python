@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.0.0
+
+- `EnigmaConfig` reads only as many items as it can accept from rotor, ring and
+  plugboard iterables, so oversized or endless input raises `ValueError`.
+- **Breaking:** `RotorSpec` and `RotorState` validate their fields. Wiring must be
+  a permutation of A-Z; `ring` and `position` must be integers from 0 to 25.
+- **Breaking:** `plugboard_pairs` rejects mappings and plain text, which were
+  silently misread. `Plugboard` now accepts `"AB"` pairs, as `EnigmaConfig` did.
+- **Breaking:** `process_text` and `enigma_process` reject text over 1,000,000
+  characters. One machine can still process longer text in consecutive chunks.
+- The CLI applies the library's own ring, reflector and plugboard rules, so its
+  plugboard errors are now worded like `EnigmaConfig`'s. It also warns at startup
+  that keys and messages are shown on screen.
+- **Breaking:** `EnigmaMachine.rotors` is a read-only tuple, as are the `Rotor`
+  wiring and notch tables. `encode_signal` raises `ValueError`, not `KeyError`,
+  for anything but one letter A-Z.
+- The CLI exits with status 1 after an invalid choice or configuration error.
+- Ship `py.typed`, so type checkers use the package's annotations. `plug_pairs` and
+  `EnigmaConfig.plugboard_pairs` are annotated to accept `"AB"` pairs.
+- Move development documentation from the README to `CONTRIBUTING.md`.
+- CI also tests on Windows, lints every directory and no longer runs twice per
+  pull request push.
+- CI pins actions by commit and runs with a read-only token;
+  Dependabot proposes updates to the pins monthly.
+
 ## 2.0.0
 
 ### Naval rotors, stricter configuration and CLI
