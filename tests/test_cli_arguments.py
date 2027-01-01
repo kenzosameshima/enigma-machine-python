@@ -1,6 +1,8 @@
 """One-shot command-line use: result on stdout, errors on stderr with status 2."""
 
 import io
+import os
+import subprocess
 import sys
 
 import pytest
@@ -142,3 +144,37 @@ def test_interrupt_while_reading_input_has_no_traceback(
 
     monkeypatch.setattr(sys, "stdin", Interrupted())
     assert cli.main(["--key", "AAA"]) == 130
+
+
+@pytest.mark.parametrize(
+    ("arguments", "stdin"),
+    [
+        (["AAAAA \u65e5\u672c", "--key", "AAA"], ""),
+        (["--key", "AAA"], "AAAAA \u65e5\u672c"),
+        # Some Windows programs start UTF-8 files with a byte order mark.
+        (["--key", "AAA"], "\ufeffAAAAA \u65e5\u672c"),
+    ],
+)
+def test_redirected_streams_use_utf8_on_any_code_page(
+    arguments: list[str], stdin: str
+) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "enigma.cli", *arguments],
+        input=stdin.encode(),
+        capture_output=True,
+        env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"},
+        check=False,
+    )
+    assert result.stderr == b""
+    assert result.stdout.decode().rstrip("\r\n") == "BDZGO \u65e5\u672c"
+
+
+def test_undecodable_input_is_a_usage_error() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "enigma.cli", "--key", "AAA"],
+        input=b"caf\xe9",
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode, result.stdout) == (2, b"")
+    assert b"Traceback" not in result.stderr

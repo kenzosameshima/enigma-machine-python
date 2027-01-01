@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
@@ -288,9 +289,23 @@ def run_arguments(arguments: Sequence[str]) -> int:
     return 0
 
 
+def use_utf8_when_redirected() -> None:
+    """Read and write files and pipes as UTF-8 instead of the Windows code page.
+
+    Both directions change together, so text piped through stays intact.
+    Consoles already handle Unicode and are left alone. "utf-8-sig" skips the
+    byte order mark that some Windows programs write at the start of a file.
+    """
+
+    for stream, encoding in ((sys.stdin, "utf-8-sig"), (sys.stdout, "utf-8")):
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding=encoding)
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run once from arguments, or interactively without any."""
 
+    use_utf8_when_redirected()
     arguments = sys.argv[1:] if arguments is None else arguments
     return run_arguments(arguments) if arguments else run_interactive()
 
