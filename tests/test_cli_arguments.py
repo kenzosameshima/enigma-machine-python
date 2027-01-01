@@ -225,6 +225,22 @@ def test_redirected_streams_use_utf8_on_any_code_page(
     assert result.stdout.decode().rstrip("\r\n") == "BDZGO \u65e5\u672c"
 
 
+def test_closed_output_pipe_has_no_traceback() -> None:
+    # Far more output than a pipe buffers, as in `enigma-machine ... | head -1`.
+    arguments = ["A" * 5000, "--key", "AAA", "--explain"]
+    with subprocess.Popen(
+        [sys.executable, "-m", "enigma.cli", *arguments],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
+        assert process.stdout is not None
+        assert process.stderr is not None
+        assert process.stdout.readline().startswith(b"Window")
+        process.stdout.close()
+        assert process.stderr.read() == b""
+    assert process.returncode == 1
+
+
 def test_undecodable_input_is_a_usage_error() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "enigma.cli", "--key", "AAA"],

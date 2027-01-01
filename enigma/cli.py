@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import io
+import os
 import sys
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
@@ -350,7 +352,17 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     use_utf8_when_redirected()
     arguments = sys.argv[1:] if arguments is None else arguments
-    return run_arguments(arguments) if arguments else run_interactive()
+    try:
+        status = run_arguments(arguments) if arguments else run_interactive()
+        sys.stdout.flush()
+    except OSError as exc:
+        # The reader, such as `head`, closed the pipe. Windows may report EINVAL.
+        if exc.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
+        # Python flushes standard output again on exit; give it somewhere to go.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    return status
 
 
 def run_interactive() -> int:
