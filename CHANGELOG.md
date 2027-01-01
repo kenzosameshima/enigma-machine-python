@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.0
+
+- Add command-line arguments for one-shot, scriptable use, such as
+  `enigma-machine "HELLO" --key ABC`. The message can also come from standard
+  input. Without arguments, the interactive menu is unchanged.
+
 ## 3.0.0
 
 - `EnigmaConfig` reads only as many items as it can accept from rotor, ring and

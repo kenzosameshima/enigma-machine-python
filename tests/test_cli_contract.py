@@ -2,6 +2,7 @@
 
 import builtins
 import re
+import sys
 from collections.abc import Callable
 from functools import partial
 
@@ -9,6 +10,13 @@ import pytest
 
 from enigma import cli
 from enigma.modes import MachineModeName, ReflectorName
+
+
+@pytest.fixture(autouse=True)
+def no_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide pytest's own arguments, so cli.main() starts the interactive menu."""
+
+    monkeypatch.setattr(sys, "argv", ["enigma-machine"])
 
 
 def feed(monkeypatch: pytest.MonkeyPatch, answers: list[str]) -> list[str]:

@@ -1,0 +1,144 @@
+"""One-shot command-line use: result on stdout, errors on stderr with status 2."""
+
+import io
+import sys
+
+import pytest
+
+from enigma import cli
+
+NAVAL = ["--mode", "naval", "--key", "KQF", "--rotors", "V III II"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (["AAAAA", "--key", "AAA"], "BDZGO"),
+        (
+            [
+                "HELLO WORLD",
+                *NAVAL,
+                "--rings",
+                "2,13,26",
+                "--reflector",
+                "b",
+                "--plugboard",
+                "az BY",
+            ],
+            "FXTTJ PMTAT",
+        ),
+        (
+            [
+                "hello world",
+                "--mode",
+                "m4",
+                "--key",
+                "zkqf",
+                "--rotors",
+                "v,iii,ii",
+                "--rings",
+                "7 2 13 26",
+                "--greek",
+                "gamma",
+                "--reflector",
+                "c_thin",
+                "--plugboard",
+                "AZ,BY",
+            ],
+            "KLTXE LRMDX",
+        ),
+    ],
+)
+def test_message_is_processed_without_prompting(
+    arguments: list[str], expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(arguments) == 0
+    assert capsys.readouterr() == (expected + "\n", "")
+
+
+@pytest.mark.parametrize(
+    ("mode", "key", "reflector", "rings"),
+    [
+        ("wehrmacht", "AAA", "B", "1 1 1"),
+        ("naval", "AAA", "C", "1 1 1"),
+        ("m4", "AAAA", "B_THIN", "1 1 1 1"),
+    ],
+)
+def test_defaults_match_the_interactive_modes(
+    mode: str,
+    key: str,
+    reflector: str,
+    rings: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    short = ["HELLO", "--mode", mode, "--key", key]
+    assert cli.main(short) == 0
+    default = capsys.readouterr().out
+    assert cli.main([*short, "--reflector", reflector, "--rings", rings]) == 0
+    assert capsys.readouterr().out == default
+
+
+def test_arguments_come_from_the_command_line_by_default(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["enigma-machine", "AAAAA", "--key", "AAA"])
+    assert cli.main() == 0
+    assert capsys.readouterr().out == "BDZGO\n"
+
+
+def test_message_is_read_from_standard_input_when_omitted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO("AAA\nAA\n"))
+    assert cli.main(["--key", "AAA"]) == 0
+    assert capsys.readouterr().out == "BDZ\nGO\n"
+
+
+@pytest.mark.parametrize(("extra", "status"), [("", 0), ("A", 2)])
+def test_standard_input_has_the_library_length_limit(
+    extra: str, status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = " " * 1_000_000 + extra + "\n"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+    if status == 0:
+        assert cli.main(["--key", "AAA"]) == 0
+        return
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--key", "AAA"])
+    assert error.value.code == status
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["HI"], "--key"),
+        (["HI", "--key", "AB"], "Key must contain exactly 3 letters"),
+        (["HI", "--key", "AAA", "--mode", "x"], "invalid choice: 'x'"),
+        (["HI", "--key", "AAA", "--rotors", "I II"], "requires 3 rotor names"),
+        (["HI", "--key", "AAA", "--rings", "1 x 1"], "Ring settings must be numeric"),
+        (["HI", "--key", "AAA", "--rings", "1 1"], "requires 3 ring settings"),
+        (["HI", "--key", "AAA", "--reflector", "D"], "Unknown reflector: D"),
+        (["HI", "--key", "AAA", "--greek", "X"], "Unknown Greek rotor: X"),
+        (["HI", "--key", "AAA", "--plugboard", "ABC"], "exactly two letters: 'ABC'"),
+    ],
+)
+def test_invalid_arguments_exit_with_usage_error(
+    arguments: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.main(arguments)
+    output = capsys.readouterr()
+    assert error.value.code == 2
+    assert output.out == ""
+    assert message in output.err
+
+
+def test_interrupt_while_reading_input_has_no_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Interrupted(io.StringIO):
+        def read(self, size: int | None = -1, /) -> str:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(sys, "stdin", Interrupted())
+    assert cli.main(["--key", "AAA"]) == 130
