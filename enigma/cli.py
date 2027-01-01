@@ -307,12 +307,14 @@ def run_interactive() -> int:
     print("1 - Wehrmacht / 3-rotor")
     print("2 - Naval / 3-rotor")
     print("3 - M4 (4th thin rotor + thin reflector)")
+    print("4 - Daily Key Sheet for M4")
 
     commands: dict[str, Callable[[], str]] = {
         "0": partial(run_daily_key_sheet, MachineModeName.WEHRMACHT),
         "1": partial(run_message, MachineModeName.WEHRMACHT),
         "2": partial(run_message, MachineModeName.NAVAL),
         "3": partial(run_message, MachineModeName.M4),
+        "4": partial(run_daily_key_sheet, MachineModeName.M4),
     }
 
     try:
