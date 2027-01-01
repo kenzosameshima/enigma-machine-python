@@ -106,9 +106,13 @@ def test_main_configuration_error_exits_without_reprompt(
             "1 27 1",
             "Ring settings must be between 1 and 26",
         ),
-        (cli.prompt_plugboard, "ABC", "Invalid plugboard pair: ABC"),
-        (cli.prompt_plugboard, "1A", "Invalid plugboard pair: 1A"),
-        (cli.prompt_plugboard, "A1", "Invalid plugboard pair: A1"),
+        (
+            cli.prompt_plugboard,
+            "ABC",
+            "Plugboard pair must contain exactly two letters: 'ABC'",
+        ),
+        (cli.prompt_plugboard, "1A", "Invalid plugboard pair: 1-A"),
+        (cli.prompt_plugboard, "A1", "Invalid plugboard pair: A-1"),
         (cli.prompt_greek_rotor, "I", "Greek rotor must be BETA or GAMMA"),
         (
             lambda: cli.prompt_reflector(
@@ -171,7 +175,7 @@ def test_cli_rejects_unicode_plug_aliases(
 ) -> None:
     feed(monkeypatch, [pair])
     with pytest.raises(
-        ValueError, match=f"^Invalid plugboard pair: {re.escape(pair)}$"
+        ValueError, match=f"^Invalid plugboard pair: {pair[0]}-{pair[1]}$"
     ):
         cli.prompt_plugboard()
 
@@ -281,3 +285,19 @@ def test_main_offers_naval_rotors_only_in_naval_modes(
     assert ("rotors: I II III IV V VI VII VIII\n" in output) is accepted
     assert output.rstrip().endswith("HELLO") is accepted
     assert ("Configuration error: Moving rotors must" in output) is not accepted
+
+
+@pytest.mark.parametrize("answers", [["9"], ["1", "hi", "AAA", "I II"]])
+def test_main_returns_failure_status(
+    answers: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed(monkeypatch, answers)
+    assert cli.main() == 1
+
+
+def test_main_warns_that_input_is_visible_and_not_protected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    feed(monkeypatch, ["9"])
+    cli.main()
+    assert "do not enter real secrets" in capsys.readouterr().out

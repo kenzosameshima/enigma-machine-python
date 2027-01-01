@@ -21,7 +21,7 @@ def test_documented_public_imports_and_process_signature() -> None:
         assert callable(namespace[name])
     assert str(inspect.signature(enigma.enigma_process)) == (
         "(text: 'str', key: 'str', mode: 'str' = 'wehrmacht', "
-        "plug_pairs: 'Sequence[tuple[str, str]] | None' = None, "
+        "plug_pairs: 'Sequence[tuple[str, str] | str] | None' = None, "
         "rotor_order: 'Sequence[str]' = ('I', 'II', 'III'), "
         "ring_settings: 'Sequence[int]' = (1, 1, 1), "
         "reflector_name: 'str' = 'B', greek_rotor_name: 'str' = 'BETA') -> 'str'"

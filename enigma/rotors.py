@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .alphabet import index_to_letter, letter_to_index
+from .alphabet import BASE, index_to_letter, is_base_letter, letter_to_index
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,12 @@ class RotorSpec:
     wiring: str
     notch: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.wiring, str) or sorted(self.wiring) != list(BASE):
+            raise ValueError("Rotor wiring must use each letter A-Z exactly once")
+        if not isinstance(self.notch, str) or not all(map(is_base_letter, self.notch)):
+            raise ValueError("Rotor notch must contain only letters A-Z")
+
 
 @dataclass(frozen=True)
 class RotorState:
@@ -22,6 +28,16 @@ class RotorState:
 
     ring: int
     position: int
+
+    def __post_init__(self) -> None:
+        for name, value in (("ring", self.ring), ("position", self.position)):
+            # bool is an int subclass, but True is not a rotor offset.
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 0 <= value < 26
+            ):
+                raise ValueError(f"Rotor {name} must be an integer from 0 to 25")
 
 
 class Rotor:
@@ -37,11 +53,10 @@ class Rotor:
         self.name = self.spec.name
         self.state = state or RotorState(ring=0, position=0)
         self.can_step = can_step
-        self.wiring = [letter_to_index(char) for char in self.spec.wiring]
-        self.inverse_wiring = [0] * 26
-        for index, mapped in enumerate(self.wiring):
-            self.inverse_wiring[mapped] = index
-        self.notches = [letter_to_index(char) for char in self.spec.notch]
+        self.wiring = tuple(letter_to_index(char) for char in self.spec.wiring)
+        # Inverse permutation: input contacts ordered by the output they reach.
+        self.inverse_wiring = tuple(sorted(range(26), key=self.wiring.__getitem__))
+        self.notches = tuple(letter_to_index(char) for char in self.spec.notch)
 
     @property
     def ring(self) -> int:

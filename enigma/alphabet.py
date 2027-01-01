@@ -12,7 +12,6 @@ DEFAULT_POSITIONS = "AAA"
 # Enigma I (wehrmacht) had rotors I-V only; VI-VIII were Kriegsmarine-only.
 ENIGMA_I_ROTORS = frozenset({"I", "II", "III", "IV", "V"})
 MOVING_ROTORS = ENIGMA_I_ROTORS | {"VI", "VII", "VIII"}
-GREEK_ROTORS = frozenset({"BETA", "GAMMA"})
 
 
 def ascii_upper(text: str) -> str:
