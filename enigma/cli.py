@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 
@@ -13,6 +13,7 @@ from .alphabet import (
     DEFAULT_ROTORS,
     ENIGMA_I_ROTORS,
     ascii_upper,
+    is_base_letter,
     validate_moving_rotor_names,
 )
 from .config import EnigmaConfig, validate_ring_settings
@@ -220,6 +221,24 @@ def group_in_fives(text: str) -> str:
     return " ".join(joined[i : i + 5] for i in range(0, len(joined), 5))
 
 
+def explain(config: EnigmaConfig, text: str) -> Iterator[str]:
+    """Yield a table of the rotor stepping and signal path of each letter."""
+
+    machine = EnigmaMachine.from_config(config)
+    names = [rotor.name for rotor in machine.rotors]
+    stages = ["In", "Plug", *reversed(names), machine.reflector_name, *names, "Plug"]
+    window_width = len(f"{machine.window()} > {machine.window()}")
+
+    yield "  ".join(["Window".ljust(window_width), *stages])
+    for char in ascii_upper(text):
+        if is_base_letter(char):
+            before = machine.window()
+            machine.step_rotors()
+            path = zip(machine.signal_path(char), stages, strict=True)
+            cells = [letter.ljust(len(stage)) for letter, stage in path]
+            yield "  ".join([f"{before} > {machine.window()}", *cells]).rstrip()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="enigma-machine",
@@ -265,6 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print blocks of five characters, dropping the original spacing",
     )
+    parser.add_argument(
+        "--explain",
+        action="store_true",
+        help="first show how the rotors step and the letter after each part",
+    )
     return parser
 
 
@@ -296,6 +320,10 @@ def run_arguments(arguments: Sequence[str]) -> int:
         result = process_config(config, text)[1]
         if options.group:
             result = group_in_fives(result)
+        if options.explain:
+            for line in explain(config, text):
+                print(line)
+            result = f"\nResult: {result}"
         print(result)
     except ValueError as exc:
         parser.error(str(exc))

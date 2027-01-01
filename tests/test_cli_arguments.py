@@ -104,6 +104,38 @@ def test_grouped_output_decrypts_to_the_same_letters(
     assert capsys.readouterr().out == "ATTAC KATDA WN060 0\n"
 
 
+def test_explain_shows_stepping_and_the_path_of_each_letter(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # ADU is the classic double-step: the middle rotor moves twice in a row.
+    arguments = ["a-aa", "--key", "ADU", "--plugboard", "AZ", "--explain"]
+    assert cli.main([*arguments, "--group"]) == 0
+    explanation, _, result = capsys.readouterr().out.rpartition("\n\n")
+    header, *rows = [line.split() for line in explanation.splitlines()]
+    assert header == (
+        "Window In Plug III II I B I II III Plug".split()  # noqa: SIM905
+    )
+    assert [row[:5] for row in rows] == [
+        ["ADU", ">", "ADV", "A", "Z"],
+        ["ADV", ">", "AEW", "A", "Z"],
+        ["AEW", ">", "BFX", "A", "Z"],
+    ]
+    assert cli.main([*arguments[:-1], "--group"]) == 0
+    plain = capsys.readouterr().out
+    assert result == f"Result: {plain}"
+    letters = plain.strip().replace("-", "")
+    assert "".join(row[-1] for row in rows) == letters
+
+
+def test_explain_without_letters_has_no_rows(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["123", "--mode", "m4", "--key", "AAAA", "--explain"]) == 0
+    header, *rest = capsys.readouterr().out.splitlines()
+    assert header.split()[2:7] == ["Plug", "III", "II", "I", "BETA"]
+    assert rest == ["", "Result: 123"]
+
+
 def test_arguments_come_from_the_command_line_by_default(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
