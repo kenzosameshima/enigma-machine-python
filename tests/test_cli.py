@@ -7,8 +7,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from enigma.cli import run_daily_key_sheet, run_m4, run_three_rotor
-from enigma.modes import MachineModeName, ReflectorName
+from enigma.cli import run_daily_key_sheet, run_message
+from enigma.modes import MachineModeName
 
 
 def test_three_rotor_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -17,7 +17,7 @@ def test_three_rotor_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(builtins, "input", lambda _prompt="": next(inputs))
 
-    output = run_three_rotor(MachineModeName.NAVAL, ReflectorName.C)
+    output = run_message(MachineModeName.NAVAL)
 
     assert output == (
         "\nRotor window: [KQF]\nEncrypted:  FXTTJ PMTAT\nDecrypted:  HELLO WORLD"
@@ -30,7 +30,7 @@ def test_m4_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(builtins, "input", lambda _prompt="": next(inputs))
 
-    output = run_m4()
+    output = run_message(MachineModeName.M4)
 
     assert output == (
         "\nRotor window: [ZKQ F]\nEncrypted:  KLTXE LRMDX\nDecrypted:  HELLO WORLD"
@@ -53,7 +53,7 @@ def test_daily_key_sheet_generates_valid_configuration(
     )
     monkeypatch.setattr(builtins, "input", lambda _prompt="": next(inputs))
 
-    output = run_daily_key_sheet()
+    output = run_daily_key_sheet(MachineModeName.WEHRMACHT)
 
     assert "Rotor order: I II III" in output
     assert "Ring settings: 1 1 1" in output

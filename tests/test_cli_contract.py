@@ -147,13 +147,17 @@ def test_invalid_prompt_branch(
     ("command", "answers", "expected"),
     [
         (
-            partial(cli.run_three_rotor, MachineModeName.WEHRMACHT, ReflectorName.B),
+            partial(cli.run_message, MachineModeName.WEHRMACHT),
             ["", "AAA", "", "", "", ""],
             "Encrypted:  \nDecrypted:  ",
         ),
-        (cli.run_m4, ["", "AAAA", "", "", "", "", ""], "Encrypted:  \nDecrypted:  "),
         (
-            cli.run_daily_key_sheet,
+            partial(cli.run_message, MachineModeName.M4),
+            ["", "AAAA", "", "", "", "", ""],
+            "Encrypted:  \nDecrypted:  ",
+        ),
+        (
+            partial(cli.run_daily_key_sheet, MachineModeName.WEHRMACHT),
             ["", "", "", "", "AAA", "BDZ", ""],
             "No message entered.",
         ),

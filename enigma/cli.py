@@ -131,98 +131,80 @@ def round_trip(config: EnigmaConfig, text: str) -> str:
     )
 
 
-def run_three_rotor(mode: MachineModeName, default_reflector: ReflectorName) -> str:
-    """Run a Wehrmacht/Naval three-rotor message."""
+def prompt_settings(mode: MachineModeName) -> EnigmaConfig:
+    """Ask for everything but the key, which stays at the default AAA or AAAA."""
 
-    text = read_message("\nEnter message (max 128 chars): ")
-    key = input("Enter starting positions (e.g. ABC): ")
-    rotor_order = prompt_rotor_order(MODE_SPECS[mode].moving_rotors)
-    ring_settings = prompt_ring_settings(3)
-    reflector_name = prompt_reflector(
-        f"Reflector (B/C, default {default_reflector.value}): ",
-        default_reflector,
-        MODE_SPECS[mode].allowed_reflectors,
-    )
-    config = EnigmaConfig(
-        key=key,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        reflector_name=reflector_name,
-        plugboard_pairs=prompt_plugboard(),
+    spec = MODE_SPECS[mode]
+    default_reflector = DEFAULT_REFLECTORS[mode]
+    reflectors = "/".join(sorted(spec.allowed_reflectors))
+    label = "Thin reflector" if spec.requires_greek else "Reflector"
+    # Keyword arguments are evaluated in order, which is the order of the prompts.
+    return EnigmaConfig(
         mode=mode,
+        key="A" * spec.rotor_count,
+        rotor_order=prompt_rotor_order(spec.moving_rotors),
+        ring_settings=prompt_ring_settings(spec.rotor_count),
+        greek_rotor_name=prompt_greek_rotor()
+        if spec.requires_greek
+        else GreekRotorName.BETA.value,
+        reflector_name=prompt_reflector(
+            f"{label} ({reflectors}, default {default_reflector.value}): ",
+            default_reflector,
+            spec.allowed_reflectors,
+        ),
+        plugboard_pairs=prompt_plugboard(),
     )
-    return round_trip(config, text)
 
 
-def run_m4() -> str:
-    """Run a four-rotor M4 message."""
+def run_message(mode: MachineModeName) -> str:
+    """Encrypt one message and show that it decrypts."""
 
     text = read_message("\nEnter message (max 128 chars): ")
-    key = input("Enter starting positions (e.g. ABCD): ")
-    rotor_order = prompt_rotor_order(MODE_SPECS[MachineModeName.M4].moving_rotors)
-    ring_settings = prompt_ring_settings(4)
-    greek_rotor_name = prompt_greek_rotor()
-    reflector_name = prompt_reflector(
-        "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
-        DEFAULT_REFLECTORS[MachineModeName.M4],
-        MODE_SPECS[MachineModeName.M4].allowed_reflectors,
-    )
-    config = EnigmaConfig(
-        key=key,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        greek_rotor_name=greek_rotor_name,
-        reflector_name=reflector_name,
-        plugboard_pairs=prompt_plugboard(),
-        mode=MachineModeName.M4,
-    )
-    return round_trip(config, text)
+    example = "ABCD"[: MODE_SPECS[mode].rotor_count]
+    key = input(f"Enter starting positions (e.g. {example}): ")
+    return round_trip(replace(prompt_settings(mode), key=key), text)
 
 
-def run_daily_key_sheet() -> str:
+def run_daily_key_sheet(mode: MachineModeName) -> str:
     """Simulate a historical daily key sheet."""
+
+    spec = MODE_SPECS[mode]
+    count = spec.rotor_count
 
     print("\n=== DAILY KEY SHEET MODE ===")
     print("Simulate a historical Enigma daily key setup.")
     print("\n--- Daily Settings (fixed for all messages that day) ---")
-
-    rotor_order = prompt_rotor_order()
-    ring_settings = prompt_ring_settings(3)
-    reflector_name = prompt_reflector(
-        "Reflector (B/C, default B): ",
-        ReflectorName.B,
-        MODE_SPECS[MachineModeName.WEHRMACHT].allowed_reflectors,
-    )
-    plug_pairs = prompt_plugboard()
+    daily = prompt_settings(mode)
 
     print("\n--- Per-Message Settings (ground setting) ---")
-    ground_setting = input("Enter ground setting (3 letters, e.g. AAA): ")
+    ground_setting = input(
+        f"Enter ground setting ({count} letters, e.g. {'A' * count}): "
+    )
 
     print("\n--- Operator Choice (message key, encrypted) ---")
-    message_key_encrypted = input("Enter encrypted message key (3 letters, e.g. QWE): ")
-
-    config = EnigmaConfig(
-        key=ground_setting,
-        mode=MachineModeName.WEHRMACHT,
-        rotor_order=rotor_order,
-        ring_settings=ring_settings,
-        reflector_name=reflector_name,
-        plugboard_pairs=plug_pairs,
+    message_key_encrypted = input(
+        f"Enter encrypted message key ({count} letters, e.g. {'QWER'[:count]}): "
     )
-    _, message_key = process_config(config, message_key_encrypted)
+    _, message_key = process_config(
+        replace(daily, key=ground_setting), message_key_encrypted
+    )
 
     text = read_message("\nEnter message to encrypt: ")
     if not text:
         return "No message entered."
 
-    config = replace(config, key=message_key)
+    config = replace(daily, key=message_key)
     _, encrypted = process_config(config, text)
     _, decrypted = process_config(config, encrypted)
 
+    greek_line = (
+        f"Greek rotor: {daily.greek_rotor_name}\n" if spec.requires_greek else ""
+    )
     return (
-        f"Rotor order: {' '.join(rotor_order)}\n"
-        f"Ring settings: {' '.join(str(item) for item in ring_settings)}\n"
-        f"Reflector: {reflector_name}\n"
+        f"Rotor order: {' '.join(daily.rotor_order)}\n"
+        f"Ring settings: {' '.join(str(item) for item in daily.ring_settings)}\n"
+        f"{greek_line}"
+        f"Reflector: {daily.reflector_name}\n"
         f"Message key decrypted: {message_key}\n"
         f"Plaintext:  {text}\n"
         f"Ciphertext: {encrypted}\n"
@@ -327,18 +309,10 @@ def run_interactive() -> int:
     print("3 - M4 (4th thin rotor + thin reflector)")
 
     commands: dict[str, Callable[[], str]] = {
-        "0": run_daily_key_sheet,
-        "1": partial(
-            run_three_rotor,
-            MachineModeName.WEHRMACHT,
-            DEFAULT_REFLECTORS[MachineModeName.WEHRMACHT],
-        ),
-        "2": partial(
-            run_three_rotor,
-            MachineModeName.NAVAL,
-            DEFAULT_REFLECTORS[MachineModeName.NAVAL],
-        ),
-        "3": run_m4,
+        "0": partial(run_daily_key_sheet, MachineModeName.WEHRMACHT),
+        "1": partial(run_message, MachineModeName.WEHRMACHT),
+        "2": partial(run_message, MachineModeName.NAVAL),
+        "3": partial(run_message, MachineModeName.M4),
     }
 
     try:
