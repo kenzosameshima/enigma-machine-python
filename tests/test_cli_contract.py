@@ -261,13 +261,14 @@ def test_main_accepts_message_of_exactly_128(
     assert decrypted.replace(" ", "") == "A" * 128
 
 
-@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
+@pytest.mark.parametrize(("error", "status"), [(EOFError, 1), (KeyboardInterrupt, 130)])
 @pytest.mark.parametrize(
     "answers", [[], ["0"], ["1"], ["3", "hello"], ["0", "", "", "", "", "AAA", "BDZ"]]
 )
-def test_main_end_of_input_or_interrupt_exits_cleanly(
+def test_main_end_of_input_or_interrupt_fails_without_traceback(
     answers: list[str],
     error: type[BaseException],
+    status: int,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -279,7 +280,7 @@ def test_main_end_of_input_or_interrupt_exits_cleanly(
         raise error
 
     monkeypatch.setattr(builtins, "input", answer)
-    cli.main()
+    assert cli.main() == status
     assert capsys.readouterr().out.endswith("\nInput ended.\n")
 
 

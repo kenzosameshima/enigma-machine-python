@@ -342,8 +342,12 @@ def run_interactive() -> int:
     except ValueError as exc:
         print(f"Configuration error: {exc}")
         return 1
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         print("\nInput ended.")
+        return 1
+    except KeyboardInterrupt:
+        print("\nInput ended.")
+        return 130
     return 0
 
 
