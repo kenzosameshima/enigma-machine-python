@@ -7,7 +7,6 @@ CHAR_TO_INDEX = {char: index for index, char in enumerate(BASE)}
 INDEX_TO_CHAR = tuple(BASE)
 DEFAULT_ROTORS = ("I", "II", "III")
 DEFAULT_RINGS = (1, 1, 1)
-DEFAULT_M4_RINGS = (1, 1, 1, 1)
 DEFAULT_POSITIONS = "AAA"
 # Enigma I (wehrmacht) had rotors I-V only; VI-VIII were Kriegsmarine-only.
 ENIGMA_I_ROTORS = frozenset({"I", "II", "III", "IV", "V"})
