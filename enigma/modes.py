@@ -32,6 +32,8 @@ class GreekRotorName(str, Enum):
     GAMMA = "GAMMA"
 
 
+GREEK_ROTORS = frozenset(item.value for item in GreekRotorName)
+
 THREE_ROTOR_REFLECTORS = frozenset({ReflectorName.B.value, ReflectorName.C.value})
 M4_REFLECTORS = frozenset({ReflectorName.B_THIN.value, ReflectorName.C_THIN.value})
 

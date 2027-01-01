@@ -55,6 +55,12 @@ def test_normalize_pairs_rejects_repeated_letters() -> None:
         normalize_pairs([("a", "b"), ("B", "c")])
 
 
-def test_normalize_pairs_rejects_ambiguous_string_pair() -> None:
-    with pytest.raises(ValueError, match="exactly two letters"):
-        normalize_pairs(["ab"])  # type: ignore[list-item]
+def test_string_pairs_are_accepted() -> None:
+    assert normalize_pairs(["ab", ("c", "d")]) == (("A", "B"), ("C", "D"))
+    assert Plugboard(["ab"]).swap("A") == "B"
+
+
+@pytest.mark.parametrize("pair", ["", "A", "ABC"])
+def test_string_pair_of_wrong_length_is_named_in_the_error(pair: str) -> None:
+    with pytest.raises(ValueError, match=f"exactly two letters: '{pair}'$"):
+        Plugboard([pair])

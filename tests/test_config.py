@@ -164,11 +164,11 @@ def test_enigma_process_accepts_none_generators_and_string_pairs() -> None:
         )
         == expected
     )
-    assert enigma_process("HELLO", "AAA", plug_pairs=["AB"]) == expected  # type: ignore[list-item]
+    assert enigma_process("HELLO", "AAA", plug_pairs=["AB"]) == expected
 
 
 def test_config_stores_normalized_plugboard_pairs() -> None:
-    lower = EnigmaConfig(plugboard_pairs=[["a", "b"]])  # type: ignore[arg-type]
+    lower = EnigmaConfig(plugboard_pairs=[["a", "b"]])  # type: ignore[list-item]
     upper = EnigmaConfig(plugboard_pairs=(("A", "B"),))
 
     assert lower == upper

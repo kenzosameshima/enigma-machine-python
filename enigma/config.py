@@ -2,27 +2,43 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import islice
+from typing import TypeVar
 
 from .alphabet import (
     DEFAULT_POSITIONS,
     DEFAULT_RINGS,
     DEFAULT_ROTORS,
-    GREEK_ROTORS,
     ascii_upper,
     is_base_letter,
     validate_moving_rotor_names,
 )
 from .data import REFLECTORS
 from .modes import (
+    GREEK_ROTORS,
     MODE_SPECS,
+    GreekRotorName,
     MachineModeName,
     ReflectorName,
     mode_name_for,
     validate_mode,
 )
-from .plugboard import normalize_pairs
+from .plugboard import MAX_PAIRS, normalize_pairs, require_pair_sequence
+
+_T = TypeVar("_T")
+_MAX_ROTORS = max(spec.rotor_count for spec in MODE_SPECS.values())
+
+
+def _take(items: Iterable[_T], limit: int) -> tuple[_T, ...]:
+    """Materialize at most limit + 1 items, so oversized input still fails.
+
+    The length checks that follow reject the extra item without ever
+    consuming the rest of an endless iterable.
+    """
+
+    return tuple(islice(items, limit + 1))
 
 
 def _normalize_key_positions(key: str, rotor_count: int) -> str:
@@ -64,7 +80,7 @@ def _validate_moving_rotors(
     if isinstance(rotor_order, str):
         raise ValueError(message)
     try:
-        names = tuple(rotor_order)
+        names = _take(rotor_order, _MAX_ROTORS)
     except TypeError as exc:
         raise ValueError(message) from exc
     normalized = tuple(_normalize_rotor_name(name) for name in names)
@@ -72,10 +88,12 @@ def _validate_moving_rotors(
     return normalized
 
 
-def _validate_ring_settings(ring_settings: Sequence[int]) -> tuple[int, ...]:
+def validate_ring_settings(ring_settings: Sequence[int]) -> tuple[int, ...]:
+    """Shared rule for ring values; the count depends on the mode."""
+
     message = "Ring settings must be integers between 1 and 26"
     try:
-        normalized = tuple(ring_settings)
+        normalized = _take(ring_settings, _MAX_ROTORS)
     except TypeError as exc:
         raise ValueError(message) from exc
     # bool is an int subclass, but True is not a ring setting.
@@ -114,8 +132,9 @@ class EnigmaConfig:
     ring_settings: tuple[int, ...] = DEFAULT_RINGS
     key: str = DEFAULT_POSITIONS
     reflector_name: str = ReflectorName.B.value
-    plugboard_pairs: tuple[tuple[str, str], ...] = field(default_factory=tuple)
-    greek_rotor_name: str = "BETA"
+    # Accepts any sequence of pairs; stored as uppercase letter tuples.
+    plugboard_pairs: Sequence[tuple[str, str] | str] = field(default_factory=tuple)
+    greek_rotor_name: str = GreekRotorName.BETA.value
     mode: MachineModeName = MachineModeName.WEHRMACHT
 
     def __post_init__(self) -> None:
@@ -130,7 +149,7 @@ class EnigmaConfig:
             _validate_moving_rotors(self.rotor_order, MODE_SPECS[mode].moving_rotors),
         )
         object.__setattr__(
-            self, "ring_settings", _validate_ring_settings(self.ring_settings)
+            self, "ring_settings", validate_ring_settings(self.ring_settings)
         )
         object.__setattr__(
             self,
@@ -145,9 +164,12 @@ class EnigmaConfig:
             "greek_rotor_name",
             _normalize_greek_rotor_name(self.greek_rotor_name),
         )
+        require_pair_sequence(self.plugboard_pairs)
         try:
-            # tuple(pair) keeps two-character strings such as "AB" working.
-            pairs = tuple(tuple(pair) for pair in self.plugboard_pairs)
+            pairs = tuple(
+                pair if isinstance(pair, str) else _take(pair, 2)
+                for pair in _take(self.plugboard_pairs, MAX_PAIRS)
+            )
         except TypeError as exc:
             raise ValueError(
                 "Plugboard pairs must be a sequence of two-letter pairs"

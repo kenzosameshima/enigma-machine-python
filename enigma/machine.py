@@ -6,26 +6,37 @@ from collections.abc import Sequence
 
 from .alphabet import (
     BASE,
-    GREEK_ROTORS,
     ascii_upper,
     index_to_letter,
+    is_base_letter,
     letter_to_index,
     validate_moving_rotor_names,
 )
 from .config import EnigmaConfig
 from .data import REFLECTORS, ROTOR_SPECS
-from .modes import M4_REFLECTORS, MODE_SPECS, THREE_ROTOR_REFLECTORS
+from .modes import (
+    GREEK_ROTORS,
+    M4_REFLECTORS,
+    MODE_SPECS,
+    THREE_ROTOR_REFLECTORS,
+)
 from .plugboard import Plugboard
 from .rotors import Rotor, RotorState
+
+# Bounds the work of one call; rotor state carries over between calls, so longer
+# text can be processed in consecutive chunks.
+MAX_TEXT_LENGTH = 1_000_000
 
 
 class EnigmaMachine:
     """Executable Enigma machine with mutable rotor positions.
 
+    A historical simulation, not cryptography: never use it to protect real data.
+
     Construction always clones the rotors passed in, so separate machines
     never share stepping state, even when built from the same Rotor objects.
 
-    self.rotors holds every rotor in physical, reflector-to-keyboard order:
+    rotors holds every rotor in physical, reflector-to-keyboard order:
     [greek, left, middle, right] for M4, or [left, middle, right] otherwise.
     That ordering lets encode_signal traverse it uniformly in both
     directions; stepping and the window display still only care about the
@@ -40,11 +51,17 @@ class EnigmaMachine:
         greek_rotor: Rotor | None = None,
     ) -> None:
         self._validate_configuration(rotors, reflector_name, plugboard, greek_rotor)
-        greek = [greek_rotor.clone()] if greek_rotor is not None else []
-        self.rotors = greek + [rotor.clone() for rotor in rotors]
+        greek = (greek_rotor,) if greek_rotor is not None else ()
+        self._rotors = tuple(rotor.clone() for rotor in (*greek, *rotors))
         self.reflector_name = reflector_name
         self.plugboard = plugboard
         self._initial_rotor_states = tuple(rotor.snapshot() for rotor in self.rotors)
+
+    @property
+    def rotors(self) -> tuple[Rotor, ...]:
+        """Return the rotors; the set and order are fixed at construction."""
+
+        return self._rotors
 
     @classmethod
     def from_config(cls, config: EnigmaConfig) -> EnigmaMachine:
@@ -86,10 +103,12 @@ class EnigmaMachine:
             rotor.restore(state)
 
     def process_text(self, text: str) -> str:
-        """Process every character in text."""
+        """Process every character in text, up to MAX_TEXT_LENGTH per call."""
 
         if not isinstance(text, str):
             raise ValueError("Text must be a string")
+        if len(text) > MAX_TEXT_LENGTH:
+            raise ValueError(f"Text must be at most {MAX_TEXT_LENGTH} characters")
         return "".join(self.process_char(char) for char in text)
 
     def process_char(self, char: str) -> str:
@@ -107,6 +126,8 @@ class EnigmaMachine:
     def encode_signal(self, char: str) -> str:
         """Encode one alphabetic character without stepping rotors."""
 
+        if not isinstance(char, str) or not is_base_letter(char):
+            raise ValueError("Character must be a single letter A-Z")
         char = self.plugboard.swap(char)
         index = letter_to_index(char)
 
