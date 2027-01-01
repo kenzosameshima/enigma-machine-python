@@ -10,12 +10,17 @@ from .alphabet import (
     DEFAULT_ROTORS,
     ENIGMA_I_ROTORS,
     ascii_upper,
-    is_base_letter,
     validate_moving_rotor_names,
 )
-from .config import EnigmaConfig
+from .config import EnigmaConfig, validate_ring_settings
 from .machine import EnigmaMachine
-from .modes import MODE_SPECS, MachineModeName, ReflectorName
+from .modes import (
+    GREEK_ROTORS,
+    MODE_SPECS,
+    GreekRotorName,
+    MachineModeName,
+    ReflectorName,
+)
 from .plugboard import normalize_pairs
 
 MAX_MESSAGE_LENGTH = 128
@@ -56,52 +61,33 @@ def prompt_ring_settings(count: int) -> tuple[int, ...]:
     except ValueError:
         raise ValueError("Ring settings must be numeric") from None
 
-    if any(value < 1 or value > 26 for value in values):
-        raise ValueError("Ring settings must be between 1 and 26")
-    return values
+    return validate_ring_settings(values)
 
 
 def prompt_plugboard() -> tuple[tuple[str, str], ...]:
-    raw = ascii_upper(
-        input("Plugboard pairs (e.g. AB CD EF), blank for none: ").strip()
-    )
-    if not raw:
-        return ()
-
-    pairs: list[tuple[str, str]] = []
-    for token in raw.replace(",", " ").split():
-        if (
-            len(token) != 2
-            or not is_base_letter(token[0])
-            or not is_base_letter(token[1])
-        ):
-            raise ValueError(f"Invalid plugboard pair: {token}")
-        pairs.append((token[0], token[1]))
-    return normalize_pairs(pairs)
+    raw = input("Plugboard pairs (e.g. AB CD EF), blank for none: ")
+    return normalize_pairs(raw.replace(",", " ").split())
 
 
 def prompt_reflector(
     prompt: str,
     default: ReflectorName,
-    allowed: set[ReflectorName],
+    allowed: Collection[str],
 ) -> str:
     raw = ascii_upper(input(prompt).strip())
     reflector = raw or default.value
-    if reflector not in {item.value for item in allowed}:
-        raise ValueError(
-            "Reflector must be one of: "
-            + ", ".join(sorted(item.value for item in allowed))
-        )
+    if reflector not in allowed:
+        raise ValueError("Reflector must be one of: " + ", ".join(sorted(allowed)))
     return reflector
 
 
 def prompt_greek_rotor() -> str:
     raw = ascii_upper(input("Greek rotor (BETA/GAMMA, default BETA): ").strip())
     if not raw:
-        return "BETA"
-    if raw in {"BETA", "GAMMA"}:
+        return GreekRotorName.BETA.value
+    if raw in GREEK_ROTORS:
         return raw
-    raise ValueError("Greek rotor must be BETA or GAMMA")
+    raise ValueError("Greek rotor must be " + " or ".join(sorted(GREEK_ROTORS)))
 
 
 def process_config(config: EnigmaConfig, text: str) -> tuple[str, str]:
@@ -134,16 +120,19 @@ def run_three_rotor(mode: MachineModeName, default_reflector: ReflectorName) -> 
     """Run a Wehrmacht/Naval three-rotor message."""
 
     text = read_message("\nEnter message (max 128 chars): ")
-    # Arguments are evaluated in order, so this is also the prompt order.
+    key = input("Enter starting positions (e.g. ABC): ")
+    rotor_order = prompt_rotor_order(MODE_SPECS[mode].moving_rotors)
+    ring_settings = prompt_ring_settings(3)
+    reflector_name = prompt_reflector(
+        f"Reflector (B/C, default {default_reflector.value}): ",
+        default_reflector,
+        MODE_SPECS[mode].allowed_reflectors,
+    )
     config = EnigmaConfig(
-        key=input("Enter starting positions (e.g. ABC): "),
-        rotor_order=prompt_rotor_order(MODE_SPECS[mode].moving_rotors),
-        ring_settings=prompt_ring_settings(3),
-        reflector_name=prompt_reflector(
-            f"Reflector (B/C, default {default_reflector.value}): ",
-            default_reflector,
-            {ReflectorName.B, ReflectorName.C},
-        ),
+        key=key,
+        rotor_order=rotor_order,
+        ring_settings=ring_settings,
+        reflector_name=reflector_name,
         plugboard_pairs=prompt_plugboard(),
         mode=mode,
     )
@@ -154,17 +143,21 @@ def run_m4() -> str:
     """Run a four-rotor M4 message."""
 
     text = read_message("\nEnter message (max 128 chars): ")
-    # Arguments are evaluated in order, so this is also the prompt order.
+    key = input("Enter starting positions (e.g. ABCD): ")
+    rotor_order = prompt_rotor_order(MODE_SPECS[MachineModeName.M4].moving_rotors)
+    ring_settings = prompt_ring_settings(4)
+    greek_rotor_name = prompt_greek_rotor()
+    reflector_name = prompt_reflector(
+        "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
+        ReflectorName.B_THIN,
+        MODE_SPECS[MachineModeName.M4].allowed_reflectors,
+    )
     config = EnigmaConfig(
-        key=input("Enter starting positions (e.g. ABCD): "),
-        rotor_order=prompt_rotor_order(MODE_SPECS[MachineModeName.M4].moving_rotors),
-        ring_settings=prompt_ring_settings(4),
-        greek_rotor_name=prompt_greek_rotor(),
-        reflector_name=prompt_reflector(
-            "Thin reflector (B_THIN/C_THIN, default B_THIN): ",
-            ReflectorName.B_THIN,
-            {ReflectorName.B_THIN, ReflectorName.C_THIN},
-        ),
+        key=key,
+        rotor_order=rotor_order,
+        ring_settings=ring_settings,
+        greek_rotor_name=greek_rotor_name,
+        reflector_name=reflector_name,
         plugboard_pairs=prompt_plugboard(),
         mode=MachineModeName.M4,
     )
@@ -183,7 +176,7 @@ def run_daily_key_sheet() -> str:
     reflector_name = prompt_reflector(
         "Reflector (B/C, default B): ",
         ReflectorName.B,
-        {ReflectorName.B, ReflectorName.C},
+        MODE_SPECS[MachineModeName.WEHRMACHT].allowed_reflectors,
     )
     plug_pairs = prompt_plugboard()
 
@@ -222,8 +215,14 @@ def run_daily_key_sheet() -> str:
     )
 
 
-def main() -> None:
+def main() -> int:
+    """Run one interactive command and return the process exit status."""
+
     print("=== ENIGMA MACHINE SIMULATOR (A-Z) ===")
+    print(
+        "Simulation only: keys and messages are shown on screen; "
+        "do not enter real secrets."
+    )
     print("0 - Daily Key Sheet (historical simulation)")
     print("1 - Wehrmacht / 3-rotor")
     print("2 - Naval / 3-rotor")
@@ -241,13 +240,15 @@ def main() -> None:
         command = commands.get(choice)
         if command is None:
             print("Invalid choice.")
-            return
+            return 1
         print(command())
     except ValueError as exc:
         print(f"Configuration error: {exc}")
+        return 1
     except (EOFError, KeyboardInterrupt):
         print("\nInput ended.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
