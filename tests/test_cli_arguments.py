@@ -80,6 +80,30 @@ def test_defaults_match_the_interactive_modes(
     assert capsys.readouterr().out == default
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("HELLO WORLD", "ILBDA AMTAZ"),
+        ("HEL LOWO\nRLD AA", "ILBDA AMTAZ KS"),
+        ("", ""),
+    ],
+)
+def test_group_prints_blocks_of_five(
+    text: str, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main([text, "--key", "AAA", "--group"]) == 0
+    assert capsys.readouterr().out == expected + "\n"
+
+
+def test_grouped_output_decrypts_to_the_same_letters(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["ATTACK AT DAWN 0600", "--key", "KQF", "--group"]) == 0
+    ciphertext = capsys.readouterr().out.rstrip("\n")
+    assert cli.main([ciphertext, "--key", "KQF", "--group"]) == 0
+    assert capsys.readouterr().out == "ATTAC KATDA WN060 0\n"
+
+
 def test_arguments_come_from_the_command_line_by_default(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

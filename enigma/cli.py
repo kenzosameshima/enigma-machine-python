@@ -213,6 +213,13 @@ def run_daily_key_sheet(mode: MachineModeName) -> str:
     )
 
 
+def group_in_fives(text: str) -> str:
+    """Replace the original spacing with blocks of five characters."""
+
+    joined = "".join(text.split())
+    return " ".join(joined[i : i + 5] for i in range(0, len(joined), 5))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="enigma-machine",
@@ -253,6 +260,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="m4 only: BETA or GAMMA (default: %(default)s)",
     )
     parser.add_argument("--plugboard", default="", help='letter pairs, e.g. "AB CD"')
+    parser.add_argument(
+        "--group",
+        action="store_true",
+        help="print blocks of five characters, dropping the original spacing",
+    )
     return parser
 
 
@@ -281,7 +293,10 @@ def run_arguments(arguments: Sequence[str]) -> int:
             # Bounded read: room for the longest valid text, its final newline
             # and one more character that makes oversized input fail.
             text = sys.stdin.read(MAX_TEXT_LENGTH + 2).removesuffix("\n")
-        print(process_config(config, text)[1])
+        result = process_config(config, text)[1]
+        if options.group:
+            result = group_in_fives(result)
+        print(result)
     except ValueError as exc:
         parser.error(str(exc))
     except KeyboardInterrupt:
